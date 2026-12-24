@@ -1,6 +1,6 @@
 // Service worker: caches the whole game so it loads instantly and works
 // offline once installed. Bump with GAME_VERSION in js/config.js (MAJOR.MINOR.PATCH).
-const CACHE = 'voidrush-2.43.018';
+const CACHE = 'voidrush-2.43.019';
 const ASSETS = [
   './',
   './index.html',
@@ -114,7 +114,7 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && /^(voidrush-v?|hole-royale-v)\d/.test(k)).map(k => caches.delete(k))))
       .then(() => self.clients.claim()));
 });
 

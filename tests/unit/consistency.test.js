@@ -213,3 +213,28 @@ describe('budgets.json consistency with perf-suite.js', () => {
     }
   });
 });
+
+describe('sw.js activate cache cleanup', () => {
+  test('deletes only older caches of this game', async () => {
+    const src = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf-8');
+    const current = src.match(/const CACHE = '([^']+)'/)[1];
+    const own = ['voidrush-0.0.001', 'voidrush-v7', 'hole-royale-v3'];
+    const kept = [current, 'arcade-hub-0.0.001', 'blockbound-1.9.164', 'bottle-sort-0.0.001', 'voidrush-extra-1.0.000', 'someone-else', 'hole-royale-extra'];
+    const caches = new Set([...own, ...kept]);
+    const handlers = {};
+    require('vm').runInNewContext(src, {
+      self: {
+        addEventListener: (type, fn) => { handlers[type] = fn; },
+        clients: { claim: () => Promise.resolve() },
+      },
+      caches: {
+        keys: () => Promise.resolve([...caches]),
+        delete: (k) => Promise.resolve(caches.delete(k)),
+      },
+    });
+    let done;
+    handlers.activate({ waitUntil: (p) => { done = p; } });
+    await done;
+    assert.deepStrictEqual([...caches], kept);
+  });
+});
