@@ -41,6 +41,164 @@ function botThink(bot) {
   bot.tx = rand(-W, W); bot.tz = rand(-W, W);
 }
 
+// ---- Swallowing ----------------------------------------------------------------
+const _nearby = [];   // reused grid query results
+const _started = [];  // items that began falling this frame
+
+/** Query around each hole once: start falls and note rim overhang. The first
+ *  hole in `holes` order wins a contested item. Returns the new fallers. */
+function swallowPass() {
+  _started.length = 0;
+  for (const ob of TIPPING_PROPS) { ob._tipTarget = 0; ob._tipHX = 0; ob._tipHZ = 0; }
+  if (currentLevel.noEat) return _started;
+
+  for (const h of holes) {
+    _nearby.length = 0;
+    // The pad must cover the widest prop, since the grid tests item centres
+    PROP_GRID.queryCircle(h.x, h.z, h.r + 40, _nearby);
+    for (const ob of _nearby) {
+      if (ob.falling || ob.settling || ob.baseY > 0.5 || !canEat(h, ob.r)) continue;
+      const d = dist(h.x, h.z, ob.x, ob.z);
+      // Non-stack props fall when their centre passes the rim; stacks need full containment
+      if (ob.stackId ? d + ob.r <= h.r : d <= h.r) {
+        startFalling(ob, h);
+        continue;
+      }
+      // Teeter: non-stack props that overlap the rim tip toward the hole
+      if (!ob.stackId && d > h.r && d < h.r + ob.r) {
+        // Overhang amount: 0 at first touch (d=h.r+ob.r), ~1 as center approaches rim (d->h.r)
+        const t = clamp((h.r + ob.r - d) / ob.r, 0, 1);
+        if (t <= 0) continue;
+        if (!ob._inTipping) {
+          ob._inTipping = true;
+          ob._tipTarget = 0;
+          TIPPING_PROPS.push(ob);
+        }
+        if (t > ob._tipTarget) { ob._tipTarget = t; ob._tipHX = h.x; ob._tipHZ = h.z; }
+      }
+    }
+  }
+  return _started;
+}
+
+function startFalling(ob, h) {
+  ob.falling = true; ob.hole = h; ob.vy = 0;
+  _started.push(ob);
+  gridRemove(ob);  // remove from grid when falling starts
+  if (typeof thawProp === 'function') thawProp(ob.mesh);
+  // When a slice starts falling, drop other slices in the same stack
+  if (ob.stackId && STACK_MAP.has(ob.stackId)) {
+    for (const o of STACK_MAP.get(ob.stackId)) {
+      if (!o.dead && !o.falling) {  // skip dead objects lazily
+        o.targetY = (o.targetY !== undefined ? o.targetY : o.baseY) - ob.h;
+        if (!o.settling) ACTIVE_PROPS.push(o);
+        o.settling = true;
+        if (typeof thawProp === 'function') thawProp(o.mesh);
+      }
+    }
+  }
+}
+
+function advanceFalling(ob, dt) {
+  const h = ob.hole;
+  ob.vy -= GRAVITY * dt;
+  ob.mesh.position.y += ob.vy * dt;
+  ob.mesh.position.x += (h.x - ob.mesh.position.x) * Math.min(1, dt*1.5);
+  ob.mesh.position.z += (h.z - ob.mesh.position.z) * Math.min(1, dt*1.5);
+  const dx = ob.mesh.position.x - h.x, dz = ob.mesh.position.z - h.z;
+  const dd = Math.hypot(dx, dz), maxD = Math.max(0, h.r - ob.r);
+  if (dd > maxD && dd > 0) {                       // hard stop at the rim
+    ob.mesh.position.x = h.x + dx/dd*maxD;
+    ob.mesh.position.z = h.z + dz/dd*maxD;
+  }
+  // Tilt/topple toward the hole as it falls
+  const dirToHoleX = h.x - ob.mesh.position.x;
+  const dirToHoleZ = h.z - ob.mesh.position.z;
+  const dirDist = Math.hypot(dirToHoleX, dirToHoleZ);
+  // Lean factor increases as object falls deeper (from y=0 to y<-(ob.h+3))
+  const fallProgress = Math.max(0, -ob.mesh.position.y / (ob.h + 3));
+  const leanStrength = Math.min(1, fallProgress); // Clamp to [0, 1]
+  if (dirDist > 0.001) {
+    const dirXNorm = dirToHoleX / dirDist;
+    const dirZNorm = dirToHoleZ / dirDist;
+    const tiltAmount = leanStrength * 2.2;
+    ob.mesh.rotation.z += dirXNorm * tiltAmount * dt;
+    ob.mesh.rotation.x += dirZNorm * tiltAmount * dt;
+  }
+  // Residual tumble for physics feel
+  ob.mesh.rotation.x += dt * 0.3;
+  ob.mesh.rotation.z += dt * 0.2;
+  // Growth counts once it's fully below the surface…
+  if (!ob.swallowed && ob.mesh.position.y < -(ob.h + 3)) {
+    grow(h, areaOf(ob.r)); ob.swallowed = true;
+    // Spawn popup for player only
+    if (h.isPlayer) {
+      const pts = Math.max(1, Math.round(ob.r));
+      spawnPopup(h, pts);
+    }
+  }
+  // …but the object keeps tumbling down the pit, and is only removed
+  // once it has sunk completely out of sight below the pit floor.
+  if (ob.mesh.position.y + ob.h < -HOLE_DEPTH) {
+    // Destroyed for good — strip from scene + free GPU resources
+    if (typeof destroyProp === 'function') destroyProp(ob);
+    else { scene.remove(ob.mesh); ob.dead = true; }
+  }
+}
+
+// Settling slices drop smoothly to their target when a slice below is eaten
+function advanceSettling(ob, dt) {
+  ob.mesh.position.y = Math.max(ob.targetY, ob.mesh.position.y - 90*dt);
+  if (ob.mesh.position.y <= ob.targetY) {
+    ob.baseY = ob.targetY;
+    ob.settling = false;
+    ob.mesh.matrixAutoUpdate = false;
+    ob.mesh.updateMatrix();
+    // Insert into grid if slice reaches ground level
+    if (ob.baseY <= 0.5 && typeof gridInsert === 'function') {
+      gridInsert(ob);
+    }
+  } else {
+    ob.mesh.updateMatrix();
+  }
+}
+
+/** Ease tipping props toward this frame's overhang; drop the ones back upright. */
+function easeTipping(dt) {
+  let kept = 0;
+  for (const ob of TIPPING_PROPS) {
+    if (ob.falling || ob.dead) { ob._inTipping = false; continue; }  // keeps its lean
+    ob._teeter = ob._teeter || 0;
+    ob._teeter += (ob._tipTarget - ob._teeter) * Math.min(1, dt * 8);
+
+    if (ob._teeter > 0.003) {
+      if (typeof thawProp === 'function') thawProp(ob.mesh);
+      const dx = ob._tipHX - ob.x;
+      const dz = ob._tipHZ - ob.z;
+      const len = Math.hypot(dx, dz);
+      if (len > 0.001) {
+        const ang = ob._teeter * 0.55;
+        ob.mesh.rotation.x = dz / len * ang;
+        ob.mesh.rotation.z = -(dx / len) * ang;
+      }
+      ob.mesh.updateMatrix();
+      ob._teetering = true;
+    } else {
+      if (ob._teetering) {
+        ob.mesh.rotation.x = 0;
+        ob.mesh.rotation.z = 0;
+        ob.mesh.updateMatrix();
+        ob.mesh.matrixAutoUpdate = false;
+        ob._teetering = false;
+      }
+      // Stay listed until the leftover lean has decayed away, not just frozen
+      if (ob._tipTarget === 0 && ob._teeter < 1e-6) { ob._inTipping = false; continue; }
+    }
+    TIPPING_PROPS[kept++] = ob;
+  }
+  TIPPING_PROPS.length = kept;
+}
+
 function update(dt) {
   // In noEat levels (debug labs), timer doesn't count down or auto-end
   if (!currentLevel.noEat) {
@@ -83,171 +241,24 @@ function update(dt) {
   // wall — nothing clips through the edge — and it only counts (and grows
   // the hole) once it is fully below the surface.
   //
-  // Broad-phase: use spatial grid per hole to skip distant props
-  // (huge win on dense maps with 2k+ props).
-  let maxReach = 0;
+  // Broad-phase: one grid query per hole; only items already in motion
+  // (ACTIVE_PROPS, TIPPING_PROPS) are touched besides what it returns.
+  const started = swallowPass();
   let needsCompact = false;  // only rebuild objects array if something died
-  for (const h of holes) {
-    if (h.r > maxReach) maxReach = h.r;
-  }
-  maxReach += 40; // small prop radius pad
-
-  for (const ob of objects) {
+  let kept = 0;
+  for (const ob of ACTIVE_PROPS) {
     if (ob.falling) {
-      const h = ob.hole;
-      ob.vy -= GRAVITY * dt;
-      ob.mesh.position.y += ob.vy * dt;
-      ob.mesh.position.x += (h.x - ob.mesh.position.x) * Math.min(1, dt*1.5);
-      ob.mesh.position.z += (h.z - ob.mesh.position.z) * Math.min(1, dt*1.5);
-      const dx = ob.mesh.position.x - h.x, dz = ob.mesh.position.z - h.z;
-      const dd = Math.hypot(dx, dz), maxD = Math.max(0, h.r - ob.r);
-      if (dd > maxD && dd > 0) {                       // hard stop at the rim
-        ob.mesh.position.x = h.x + dx/dd*maxD;
-        ob.mesh.position.z = h.z + dz/dd*maxD;
-      }
-      // Tilt/topple toward the hole as it falls
-      const dirToHoleX = h.x - ob.mesh.position.x;
-      const dirToHoleZ = h.z - ob.mesh.position.z;
-      const dirDist = Math.hypot(dirToHoleX, dirToHoleZ);
-      // Lean factor increases as object falls deeper (from y=0 to y<-(ob.h+3))
-      const fallProgress = Math.max(0, -ob.mesh.position.y / (ob.h + 3));
-      const leanStrength = Math.min(1, fallProgress); // Clamp to [0, 1]
-      if (dirDist > 0.001) {
-        const dirXNorm = dirToHoleX / dirDist;
-        const dirZNorm = dirToHoleZ / dirDist;
-        const tiltAmount = leanStrength * 2.2;
-        ob.mesh.rotation.z += dirXNorm * tiltAmount * dt;
-        ob.mesh.rotation.x += dirZNorm * tiltAmount * dt;
-      }
-      // Residual tumble for physics feel
-      ob.mesh.rotation.x += dt * 0.3;
-      ob.mesh.rotation.z += dt * 0.2;
-      // Growth counts once it's fully below the surface…
-      if (!ob.swallowed && ob.mesh.position.y < -(ob.h + 3)) {
-        grow(h, areaOf(ob.r)); ob.swallowed = true;
-        // Spawn popup for player only
-        if (h.isPlayer) {
-          const pts = Math.max(1, Math.round(ob.r));
-          spawnPopup(h, pts);
-        }
-      }
-      // …but the object keeps tumbling down the pit, and is only removed
-      // once it has sunk completely out of sight below the pit floor.
-      if (ob.mesh.position.y + ob.h < -HOLE_DEPTH) {
-        // Destroyed for good — strip from scene + free GPU resources
-        if (typeof destroyProp === 'function') destroyProp(ob);
-        else { scene.remove(ob.mesh); ob.dead = true; }
-        needsCompact = true;
-      }
-      continue;
-    }
-    // Settling slices: drop smoothly to their target position when a slice above is eaten
-    if (ob.settling && ob.targetY !== undefined) {
-      ob.mesh.position.y = Math.max(ob.targetY, ob.mesh.position.y - 90*dt);
-      if (ob.mesh.position.y <= ob.targetY) {
-        ob.baseY = ob.targetY;
-        ob.settling = false;
-        ob.mesh.matrixAutoUpdate = false;
-        ob.mesh.updateMatrix();
-        // Insert into grid if slice reaches ground level
-        if (ob.baseY <= 0.5 && typeof gridInsert === 'function') {
-          gridInsert(ob);
-        }
-      } else {
-        ob.mesh.updateMatrix();
-      }
-      continue;
-    }
-
-    // Skip airborne slices
-    if (ob.baseY > 0.5) continue;
-
-    // Query grid for each hole's reach and test eat conditions
-    let maxTeeterStrength = 0;
-    let teeterTargetHX = 0, teeterTargetHZ = 0;
-    const isNonStack = !ob.stackId;
-
-    for (const h of holes) {
-      // Use grid query if available, otherwise fallback to checking all objects
-      let isNear = false;
-      if (PROP_GRID && typeof PROP_GRID.queryCircle === 'function') {
-        // Grid query returns props within the circle
-        const queryResults = PROP_GRID.queryCircle(h.x, h.z, h.r + 40, []);
-        isNear = queryResults.indexOf(ob) !== -1;
-      } else {
-        // Fallback: use cheap axis-aligned reject
-        isNear = Math.abs(ob.x - h.x) <= maxReach && Math.abs(ob.z - h.z) <= maxReach;
-      }
-
-      const d = dist(h.x, h.z, ob.x, ob.z);
-
-      // Topple: non-stack props trigger fall when center passes rim; stacks use full containment
-      if (!currentLevel.noEat && isNear && canEat(h, ob.r)) {
-        const centerInside = isNonStack ? (d <= h.r) : (d + ob.r <= h.r);
-        if (centerInside) {
-          ob.falling = true; ob.hole = h; ob.vy = 0;
-          gridRemove(ob);  // remove from grid when falling starts
-          if (typeof thawProp === 'function') thawProp(ob.mesh);
-          // When a slice starts falling, drop other slices in the same stack
-          if (ob.stackId && STACK_MAP.has(ob.stackId)) {
-            const stackSlices = STACK_MAP.get(ob.stackId);
-            for (const o of stackSlices) {
-              if (!o.dead && !o.falling) {  // skip dead objects lazily
-                o.targetY = (o.targetY !== undefined ? o.targetY : o.baseY) - ob.h;
-                o.settling = true;
-                if (typeof thawProp === 'function') thawProp(o.mesh);
-              }
-            }
-          }
-          break;
-        }
-      }
-
-      // Teeter: non-stack, non-falling props that overlap the rim tip toward the hole
-      if (isNonStack && !ob.falling && !currentLevel.noEat && isNear && canEat(h, ob.r) &&
-          d > h.r && d < h.r + ob.r) {
-        // Overhang amount: 0 at first touch (d=h.r+ob.r), ~1 as center approaches rim (d->h.r)
-        const t = clamp((h.r + ob.r - d) / ob.r, 0, 1);
-        if (t > maxTeeterStrength) {
-          maxTeeterStrength = t;
-          teeterTargetHX = h.x;
-          teeterTargetHZ = h.z;
-        }
-      }
-    }
-
-    // Apply teeter easing and rotation for non-stack, non-falling props
-    if (isNonStack && !ob.falling) {
-      ob._teeterTarget = maxTeeterStrength;
-      ob._teeterHX = teeterTargetHX;
-      ob._teeterHZ = teeterTargetHZ;
-
-      if (!ob._teeter) ob._teeter = 0;
-      ob._teeter += (ob._teeterTarget - ob._teeter) * Math.min(1, dt * 8);
-
-      if (ob._teeter > 0.003) {
-        if (typeof thawProp === 'function') thawProp(ob.mesh);
-        const dx = ob._teeterHX - ob.x;
-        const dz = ob._teeterHZ - ob.z;
-        const len = Math.hypot(dx, dz);
-        if (len > 0.001) {
-          const dxNorm = dx / len;
-          const dzNorm = dz / len;
-          const ang = ob._teeter * 0.55;
-          ob.mesh.rotation.x = dzNorm * ang;
-          ob.mesh.rotation.z = -dxNorm * ang;
-        }
-        ob.mesh.updateMatrix();
-        ob._teetering = true;
-      } else if (ob._teetering) {
-        ob.mesh.rotation.x = 0;
-        ob.mesh.rotation.z = 0;
-        ob.mesh.updateMatrix();
-        ob.mesh.matrixAutoUpdate = false;
-        ob._teetering = false;
-      }
+      advanceFalling(ob, dt);
+      if (ob.dead) needsCompact = true;
+      else ACTIVE_PROPS[kept++] = ob;
+    } else if (ob.settling) {
+      advanceSettling(ob, dt);
+      if (ob.settling) ACTIVE_PROPS[kept++] = ob;
     }
   }
+  ACTIVE_PROPS.length = kept;
+  for (const ob of started) ACTIVE_PROPS.push(ob);  // first move next frame
+  easeTipping(dt);
   if (needsCompact) objects = objects.filter(o => !o.dead);
 
   // Holes eat smaller holes — eliminated for good.

@@ -21,6 +21,8 @@ let _lastStreamInScene = 0;
 let _spatialReady = false;
 let PROP_GRID = null;  // spatial hash grid for props
 let STACK_MAP = new Map();  // Map<stackId, obj[]> for fast stack lookups
+const ACTIVE_PROPS = [];    // falling or settling, advanced every frame
+const TIPPING_PROPS = [];   // leaning on a rim, or easing back upright
 
 function cellKey(x, z) {
   return Math.floor(x / 120) + ':' + Math.floor(z / 120);
@@ -41,6 +43,15 @@ function rebuildSpatialIndex() {
     if (!o.stackId || o.dead) continue;  // skip dead objects lazily
     if (!STACK_MAP.has(o.stackId)) STACK_MAP.set(o.stackId, []);
     STACK_MAP.get(o.stackId).push(o);
+  }
+
+  // Motion lists are derived from objects, so nothing survives a new match
+  ACTIVE_PROPS.length = 0;
+  TIPPING_PROPS.length = 0;
+  for (const o of objects) {
+    if (o.dead) continue;
+    if (o.falling || o.settling) ACTIVE_PROPS.push(o);
+    if (o._inTipping) TIPPING_PROPS.push(o);
   }
 
   for (let i = 0; i < objects.length; i++) {

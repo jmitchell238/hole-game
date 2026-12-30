@@ -1,7 +1,7 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, race rules, battle-elimination, zero console errors.
-// ?only=<comma list> of level ids and/or race_rules, battle_elimination,
-// stacked_building runs just those; without it everything runs.
+// ?only=<comma list> of level ids and/or race_rules, eat_cost,
+// battle_elimination, stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
 
@@ -229,6 +229,59 @@
     }
   }
 
+  // Eating cost: one grid query per hole per frame, and no items mid-fall
+  // carried into the next match (city)
+  function testEatCost() {
+    const check = (name, ok, detail) => {
+      log('SMOKE eat_cost ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL eat_cost ' + name); fails++; }
+    };
+    try {
+      log('SMOKE section=eat_cost');
+      SAVE.debug = true;
+      SAVE.shadows = false;
+      SAVE.campaignLevel = 1;
+      init(LEVELS.city);
+      for (const h of holes) if (!h.isPlayer) h.retarget = 99;  // no bot planning
+      running = true;
+
+      const query = PROP_GRID.queryCircle;
+      let queries = 0;
+      PROP_GRID.queryCircle = (...args) => { queries++; return query(...args); };
+      try { update(1/60); } finally { PROP_GRID.queryCircle = query; }
+      check('queries', queries <= holes.length,
+        'count=' + queries + ' holes=' + holes.length + ' props=' + objects.length);
+
+      // The query pad (h.r + 40) has to cover the radius of anything edible
+      const widest = Math.max(...Object.values(STATS).map(s => s.r));
+      check('pad', widest <= 40, 'widest_prop_r=' + widest);
+
+      // Leave items mid-fall, then start over
+      player.trueR = 100;
+      player.r = tierRadiusFor(player.trueR, maxHoleRadius());
+      const target = objects.find(o => !o.stackId && o.baseY <= 0.5);
+      player.x = player.tx = target.x;
+      player.z = player.tz = target.z;
+      update(1/60);
+      const midFall = objects.filter(o => o.falling).length;
+      check('mid_fall', midFall > 0 && ACTIVE_PROPS.length >= midFall,
+        'falling=' + midFall + ' active=' + ACTIVE_PROPS.length);
+
+      init(LEVELS.city);
+      check('reset', ACTIVE_PROPS.length === 0 && TIPPING_PROPS.length === 0,
+        'active=' + ACTIVE_PROPS.length + ' tipping=' + TIPPING_PROPS.length);
+      running = true;
+      update(1/60);
+      check('clean_frame', ACTIVE_PROPS.every(o => !o.dead && objects.includes(o)),
+        'active=' + ACTIVE_PROPS.length);
+      running = false;
+    } catch (e) {
+      log('SMOKE FAIL eat_cost exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    }
+  }
+
   // Test battle elimination path (city level, bot gets eaten)
   function testBattleElimination() {
     try {
@@ -444,6 +497,7 @@
         // Sections that run on the city level, in this order
         const specialTests = {
           race_rules: testRaceRules,
+          eat_cost: testEatCost,
           battle_elimination: testBattleElimination,
           stacked_building: testStackedBuildingEating
         };
