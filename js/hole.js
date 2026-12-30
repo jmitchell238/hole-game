@@ -111,7 +111,8 @@ function makeHole(x, z, name, isPlayer) {
   document.getElementById('tags').appendChild(tag);
   const startR = (typeof currentLevel !== 'undefined' && currentLevel && currentLevel.startR) || SIZE_TIERS[0];
   return { wall, cap, mouth, ring, ghost, tag, deco, x, z, r: startR, trueR: startR, name, isPlayer,
-    tx: x, tz: z, retarget: 0, _ringLv: 1, _ringJitter: Math.random() * 0.06,
+    tx: x, tz: z, vx: 0, vz: 0, retarget: 0, _ringLv: 1, _ringJitter: Math.random() * 0.06,
+    pulseT: 0, _pulseLv: sizeLevel(startR),
     customPit: pitMat === PIT_MAT ? null : pitMat };
 }
 
@@ -142,6 +143,12 @@ function removeHole(h) {
 
 function canEat(hole, r) { return canEatR(hole.r, r); }
 
+/** The radius a hole has earned. h.r swells towards it over a few frames. */
+function tierSize(h) { return tierRadiusFor(h.trueR, maxHoleRadius()); }
+
+/** Stop steering: with no target the hole glides to a stop where it is heading. */
+function releaseHole(h) { h.tx = h.tz = null; }
+
 /** Max hole radius for the current map — prevents crashes when r > world. */
 function maxHoleRadius() {
   const world = (currentLevel && currentLevel.world) || null;
@@ -161,7 +168,13 @@ function syncHole(h) {
   const s = h.r;
   h.wall.scale.set(s, 1, s);
   h.cap.scale.set(s, s, s);
-  h.ring.scale.set(s, s, s);
+  // Each size gain sends a short pulse through the ring (looks only)
+  const currentLv = sizeLevel(h.trueR);
+  if (currentLv > h._pulseLv) h.pulseT = RING_PULSE_TIME;
+  h._pulseLv = currentLv;
+  const ringS = h.pulseT > 0
+    ? s * (1 + 0.08 * Math.sin(Math.PI * (1 - h.pulseT / RING_PULSE_TIME))) : s;
+  h.ring.scale.set(ringS, ringS, ringS);
   h.wall.position.x = h.x; h.wall.position.z = h.z;
   h.cap.position.x = h.x;  h.cap.position.z = h.z;
   h.ring.position.x = h.x; h.ring.position.z = h.z;
@@ -171,7 +184,7 @@ function syncHole(h) {
   }
 
   if (h.ghost) {
-    h.ghost.scale.set(s, s, s);
+    h.ghost.scale.set(ringS, ringS, ringS);
     h.ghost.position.x = h.x; h.ghost.position.z = h.z;
   }
 
@@ -181,12 +194,11 @@ function syncHole(h) {
   if (h.ghost) h.ghost.position.y = 0.30 + s * 0.018;
 
   // Rebuild ring geometry when sizeLevel changes (not every frame)
-  const currentLv = sizeLevel(h.trueR);
   if (currentLv !== h._ringLv) {
     h._ringLv = currentLv;
     if (h.ring.geometry) h.ring.geometry.dispose();
     if (h.ghost && h.ghost.geometry) h.ghost.geometry.dispose();
-    const band = 0.12 * clamp(30 / Math.max(h.r, 1), 0.3, 1);
+    const band = 0.12 * clamp(30 / Math.max(tierSize(h), 1), 0.3, 1);
     h.ring.geometry = new THREE.RingGeometry(1 - band, 1 + band * 0.35, HOLE_SEG);
     if (h.ghost) h.ghost.geometry = new THREE.RingGeometry(1 - band, 1 + band * 0.35, HOLE_SEG);
   }
@@ -202,25 +214,39 @@ function syncHole(h) {
   }
 }
 
+const STEER_RATE = 20;       // how fast velocity follows steering (about 0.15s)
+const ARRIVE_TIME = 0.1;     // slow down inside the last speed * this units
+const RING_PULSE_TIME = 0.25;
+
 function moveHole(h, dt) {
   const W = currentLevel.world;
   const cap = maxHoleRadius();
   if (h.trueR > cap) h.trueR = cap;
-  // Stepped growth: hold the current tier's radius, then snap instantly to the
-  // next tier the moment trueR crosses its threshold (no gradual glide).
-  const tierTarget = tierRadiusFor(h.trueR, cap);
-  h.r = tierTarget;
+  // Stepped growth: the size only changes at tier thresholds, and the radius
+  // swells to the new tier over about a quarter of a second.
+  h.r = growStep(h.r, tierRadiusFor(h.trueR, cap), dt);
+  h.pulseT = Math.max(0, h.pulseT - dt);
   const speed = (58 + sizeLevel(h.trueR) * 1.75) * (h.skill ? h.skill.speedMul : 1);
-  const d = dist(h.x, h.z, h.tx, h.tz);
-  if (d > 1) {
-    const step = Math.min(speed * dt, d);
-    h.x += (h.tx - h.x) / d * step;
-    h.z += (h.tz - h.z) / d * step;
+  // Wanted velocity: towards the target, easing off just before it
+  const steering = h.tx !== null;
+  const ex = steering ? h.tx - h.x : 0, ez = steering ? h.tz - h.z : 0;
+  const d = Math.hypot(ex, ez);
+  const wanted = d > 0 ? Math.min(speed, d / ARRIVE_TIME) / d : 0;
+  const wx = ex * wanted, wz = ez * wanted;
+  // Exact integral of the eased velocity over dt, so frame rate does not matter
+  const lag = (1 - Math.exp(-STEER_RATE * dt)) / STEER_RATE;
+  h.x += wx * dt + (h.vx - wx) * lag;
+  h.z += wz * dt + (h.vz - wz) * lag;
+  h.vx = damp(h.vx, wx, STEER_RATE, dt);
+  h.vz = damp(h.vz, wz, STEER_RATE, dt);
+  // Passed over the target in this step: stop on it instead of swinging back
+  if (steering && ex * (h.tx - h.x) + ez * (h.tz - h.z) <= 0) {
+    h.x = h.tx; h.z = h.tz; h.vx = h.vz = 0;
   }
   // When r is large, W-r can be small — never invert min/max (that crashed late game)
   const EDGE_OVERHANG = 30; // let the rim slide slightly past the map edge so boundary/corner props are reachable
   const lim = Math.max(4, W - Math.max(0, h.r - EDGE_OVERHANG));
-  h.x = clamp(h.x, -lim, lim);
-  h.z = clamp(h.z, -lim, lim);
+  if (h.x < -lim || h.x > lim) { h.x = clamp(h.x, -lim, lim); h.vx = 0; }
+  if (h.z < -lim || h.z > lim) { h.z = clamp(h.z, -lim, lim); h.vz = 0; }
   syncHole(h);
 }

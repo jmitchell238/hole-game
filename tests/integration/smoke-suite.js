@@ -1,6 +1,6 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, race rules, battle-elimination, zero console errors.
-// ?only=<comma list> of level ids and/or race_rules, eat_cost,
+// ?only=<comma list> of level ids and/or race_rules, eat_cost, motion,
 // battle_elimination, stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
@@ -282,6 +282,198 @@
     }
   }
 
+  // Motion: eased steering, gliding to a stop, swelling growth and a camera
+  // that behaves the same at any frame rate (city). Driven through the real
+  // input events where input matters.
+  function testMotion() {
+    const check = (name, ok, detail) => {
+      log('SMOKE motion ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL motion ' + name); fails++; }
+    };
+    const f = n => n.toFixed(3);
+    const realRender = renderer.render;
+    renderer.render = (s, c) => c.updateMatrixWorld();  // no drawing needed
+    // A fresh city match with the rivals parked out of the way
+    const fresh = () => {
+      init(LEVELS.city);
+      for (const h of holes) if (!h.isPlayer) { h.retarget = 999; h.tx = h.x; h.tz = h.z; }
+      running = true;
+      render(0);
+    };
+    // Move one hole by itself for some seconds at a given frame rate
+    const glideTo = (h, tx, tz, seconds, fps) => {
+      h.tx = tx; h.tz = tz;
+      for (let i = 0; i < Math.round(seconds * fps); i++) moveHole(h, 1 / fps);
+    };
+    try {
+      log('SMOKE section=motion');
+      SAVE.debug = true;
+      SAVE.shadows = false;
+      SAVE.campaignLevel = 1;
+
+      // Same start and target, 30fps against 120fps: far target and near one
+      for (const [name, dx, dz] of [['far', 150, 90], ['near', 30, 18]]) {
+        const ends = [30, 120].map(fps => {
+          fresh();
+          const sx = player.x, sz = player.z;
+          glideTo(player, sx + dx, sz + dz, 1, fps);
+          return { x: player.x - sx, z: player.z - sz };
+        });
+        const gap = Math.hypot(ends[0].x - ends[1].x, ends[0].z - ends[1].z);
+        check('fps_position_' + name, gap < 2,
+          'at30=' + f(Math.hypot(ends[0].x, ends[0].z)) +
+          ' at120=' + f(Math.hypot(ends[1].x, ends[1].z)) + ' gap=' + f(gap));
+      }
+
+      // Target at the current position: at rest
+      fresh();
+      let sx = player.x, sz = player.z;
+      glideTo(player, sx, sz, 1, 60);
+      check('rest', player.x === sx && player.z === sz,
+        'moved=' + f(Math.hypot(player.x - sx, player.z - sz)));
+
+      // (a) first 0.15s from rest against 0.15s at top speed
+      fresh();
+      sx = player.x; sz = player.z;
+      glideTo(player, sx + 250, sz, 0.15, 60);
+      const fromRest = player.x - sx;
+      glideTo(player, sx + 250, sz, 0.85, 60);
+      const mid = player.x;
+      glideTo(player, sx + 250, sz, 0.15, 60);
+      const atTop = player.x - mid;
+      check('ease_in', fromRest > atTop * 0.4 && fromRest < atTop * 0.85,
+        'from_rest=' + f(fromRest) + ' at_top=' + f(atTop) + ' ratio=' + f(fromRest / atTop));
+
+      // A nearby target is reached, not overshot
+      fresh();
+      sx = player.x; sz = player.z;
+      let furthest = 0, arrived = -1;
+      player.tx = sx + 40; player.tz = sz;
+      for (let i = 0; i < 120; i++) {
+        moveHole(player, 1 / 60);
+        furthest = Math.max(furthest, player.x - sx);
+        if (arrived < 0 && Math.abs(player.x - sx - 40) < 0.05) arrived = (i + 1) / 60;
+      }
+      check('arrive', furthest <= 40.001 && arrived > 0 && arrived < 1.2 &&
+        Math.abs(player.x - sx - 40) < 0.001,
+        'target=40 furthest=' + f(furthest) + ' final=' + f(player.x - sx) +
+        ' arrived_s=' + f(arrived));
+
+      // Pressing into the map edge leaves no speed stored up against it
+      fresh();
+      const lim = currentLevel.world - Math.max(0, player.r - 30);
+      player.x = lim - 2;
+      glideTo(player, lim + 300, player.z, 0.5, 60);
+      check('edge', player.x === lim && player.vx === 0,
+        'x=' + f(player.x) + ' lim=' + f(lim) + ' vx=' + player.vx);
+
+      // (b) release after steering: a short glide, never backwards
+      const release = (name, press, letGo) => {
+        fresh();
+        press();
+        for (let i = 0; i < 60; i++) { update(1 / 60); render(1 / 60); }
+        const before = { x: player.x, z: player.z };
+        update(1 / 60);
+        const dx = player.x - before.x, dz = player.z - before.z;
+        const step = Math.hypot(dx, dz), ux = dx / step, uz = dz / step;
+        letGo();
+        const from = { x: player.x, z: player.z };
+        let back = 0, last = from, frames = -1;
+        for (let i = 0; i < 90; i++) {
+          update(1 / 60); render(1 / 60);
+          const moved = (player.x - last.x) * ux + (player.z - last.z) * uz;
+          back = Math.min(back, moved);
+          if (frames < 0 && Math.hypot(player.x - last.x, player.z - last.z) < 0.01) frames = i + 1;
+          last = { x: player.x, z: player.z };
+        }
+        const glide = (last.x - from.x) * ux + (last.z - from.z) * uz;
+        check(name, step > 0.5 && glide > 0.5 && glide < 8 && back > -1e-9 && frames > 0 && frames < 45,
+          'step_before=' + f(step) + ' glide=' + f(glide) +
+          ' furthest_backwards=' + f(back) + ' stopped_after_frames=' + frames);
+      };
+      const pointer = (type, target) => target.dispatchEvent(new PointerEvent(type, {
+        pointerId: 7, pointerType: 'mouse', button: 0, bubbles: true,
+        clientX: FRAME.x + FRAME.w * 0.95, clientY: FRAME.y + FRAME.h * 0.5,
+      }));
+      release('release_pointer',
+        () => pointer('pointerdown', renderer.domElement),
+        () => pointer('pointerup', window));
+      const key = type => window.dispatchEvent(new KeyboardEvent(type, { key: 'd' }));
+      release('release_key', () => key('keydown'), () => key('keyup'));
+
+      // An item right at the target is still swallowed, without crawling to it
+      fresh();
+      const item = findNearestEdibleProp(player);
+      player.x = item.x - 60; player.z = item.z;
+      player.tx = item.x; player.tz = item.z;
+      let ticks = 0;
+      while (ticks < 300 && !item.falling && !item.dead) { update(1 / 60); ticks++; }
+      check('target_item', item.falling || item.dead,
+        'from=60 swallowed_after_s=' + f(ticks / 60) + ' item_r=' + item.r);
+
+      // (c) one bite from size 8 to the radius 24 tier
+      fresh();
+      player.trueR = 24;
+      const radii = [];
+      let pulse = 0, over = false, shrank = false, prev = player.r;
+      for (let i = 0; i < 60; i++) {
+        moveHole(player, 1 / 60);
+        if (player.r > 24) over = true;
+        if (player.r < prev) shrank = true;
+        prev = player.r;
+        pulse = Math.max(pulse, player.ring.scale.x / player.r);
+        radii.push(player.r);
+      }
+      log('SMOKE motion radius_at_s ' + [1, 3, 6, 9, 15, 21, 30, 60]
+        .map(i => f(i / 60) + ':' + f(radii[i - 1])).join(' '));
+      check('grow', radii[0] > 8 && radii[0] < 24 && player.r === 24 && !over && !shrank &&
+        radii.indexOf(24) < 30,
+        'first=' + f(radii[0]) + ' final=' + player.r + ' exact_after_s=' + f((radii.indexOf(24) + 1) / 60));
+      check('pulse', pulse > 1.07 && pulse <= 1.0801 &&
+        player.ring.scale.x === 24 && player.ghost !== undefined &&
+        (!player.ghost || player.ghost.scale.x === 24),
+        'peak=' + f(pulse) + ' ring_after=' + player.ring.scale.x);
+
+      // Mid-swell radii must not decide who eats whom
+      fresh();
+      const bot = holes[1];
+      player.trueR = 24; player.r = 24;
+      bot.trueR = 21; bot.r = 8;            // really tier 21, still swelling
+      bot.x = bot.tx = player.x; bot.z = bot.tz = player.z;
+      timeLeft = MATCH_TIME - 16;
+      update(1 / 60);
+      check('swell_no_eat', holes.includes(bot) && holes.includes(player),
+        'player_tier=24 bot_tier=21 bot_eaten=' + !holes.includes(bot));
+
+      // (d) camera: 1s at 30fps against 120fps, and no zoom-in at match start
+      const cams = [30, 120].map(fps => {
+        fresh();
+        const opening = camPos.clone();
+        render(0.05);
+        const settle = camPos.distanceTo(opening);
+        player.x += 120; player.z -= 80; player.r = 24;
+        const from = camPos.clone();
+        for (let i = 0; i < fps; i++) render(1 / fps);
+        // Relative to the player: each match rolls its own spawn point
+        const at = new THREE.Vector3(player.x, 0, player.z);
+        return { pos: camPos.clone().sub(at), travel: camPos.distanceTo(from), settle };
+      });
+      const camGap = cams[0].pos.distanceTo(cams[1].pos);
+      check('camera_fps', camGap <= cams[1].travel * 0.01,
+        'at30=' + cams[0].pos.toArray().map(f).join(',') +
+        ' at120=' + cams[1].pos.toArray().map(f).join(',') +
+        ' gap=' + f(camGap) + ' travel=' + f(cams[1].travel));
+      check('camera_opening', cams[0].settle < 0.001, 'drift=' + f(cams[0].settle));
+      running = false;
+    } catch (e) {
+      log('SMOKE FAIL motion exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    } finally {
+      renderer.render = realRender;
+    }
+  }
+
   // Test battle elimination path (city level, bot gets eaten)
   function testBattleElimination() {
     try {
@@ -498,6 +690,7 @@
         const specialTests = {
           race_rules: testRaceRules,
           eat_cost: testEatCost,
+          motion: testMotion,
           battle_elimination: testBattleElimination,
           stacked_building: testStackedBuildingEating
         };

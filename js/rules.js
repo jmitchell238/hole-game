@@ -199,6 +199,9 @@ function easeTipping(dt) {
   TIPPING_PROPS.length = kept;
 }
 
+const _groundHit = new THREE.Vector3();  // reused by mouse steering
+let _keySteering = false;                // the arrow keys set the current target
+
 function update(dt) {
   // In noEat levels (debug labs), timer doesn't count down or auto-end
   if (!currentLevel.noEat) {
@@ -207,6 +210,9 @@ function update(dt) {
   }
 
   const kx = (keys['d']?1:0)-(keys['a']?1:0), kz = (keys['s']?1:0)-(keys['w']?1:0);
+  // Letting go of the keys stops the hole, like lifting a finger or the mouse
+  if (_keySteering && !(kx || kz)) releaseHole(player);
+  _keySteering = !!(kx || kz);
   if (kx || kz) { player.tx = player.x + kx*300; player.tz = player.z + kz*300; }
   else if (joyActive && (joyX*joyX + joyY*joyY) > 0.02) {
     player.tx = player.x + joyX*300;
@@ -214,9 +220,8 @@ function update(dt) {
   }
   else if (dragging) {
     raycaster.setFromCamera(ndc, camera);
-    const hit = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(GROUND_PLANE, hit)) {
-      player.tx = hit.x; player.tz = hit.z;
+    if (raycaster.ray.intersectPlane(GROUND_PLANE, _groundHit)) {
+      player.tx = _groundHit.x; player.tz = _groundHit.z;
     }
   }
 
@@ -269,8 +274,9 @@ function update(dt) {
     if (a.eaten) continue;  // eaten hole doesn't eat in its death frame
     for (const b of holes) {
       if (a === b || b.eaten) continue;
-      if (!inGrace && a.r >= 1.75 * b.r && dist(a.x, a.z, b.x, b.z) < a.r) {
-        grow(a, areaOf(b.r));
+      // Compare earned sizes, so a radius still swelling cannot flip the result
+      if (!inGrace && tierSize(a) >= 1.75 * tierSize(b) && dist(a.x, a.z, b.x, b.z) < a.r) {
+        grow(a, areaOf(tierSize(b)));
         b.eaten = true;
       }
     }

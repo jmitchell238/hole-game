@@ -13,7 +13,7 @@ function boardHtml(list) {
   return rankHoles(list).map((h,i) =>
     `<div class="row ${h.isPlayer?'me':''}"><span>
        <span class="rank">${i+1}</span>${h.name}</span>
-     <span>Lv${sizeLevel(h.trueR)} · ${Math.round(h.r)}</span></div>`).join('');
+     <span>Lv${sizeLevel(h.trueR)} · ${Math.round(tierSize(h))}</span></div>`).join('');
 }
 
 // Cache DOM nodes — getElementById every frame is silly on a 2015 iPad

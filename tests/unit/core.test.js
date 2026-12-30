@@ -306,3 +306,17 @@ describe('Constants exported', () => {
     assert.strictEqual(core.PVP_GRACE, 15);
   });
 });
+
+describe('easing', () => {
+  test('damp gives the same result at any frame rate', () => {
+    let a = 0, b = 0;
+    for (let i = 0; i < 30; i++) a = core.damp(a, 10, 5, 1 / 30);
+    for (let i = 0; i < 120; i++) b = core.damp(b, 10, 5, 1 / 120);
+    assert(Math.abs(a - b) < 1e-9);
+  });
+  test('growth lands exactly on the tier within 0.5s', () => {
+    let r = 8;
+    for (let i = 0; i < 30; i++) r = core.growStep(r, 24, 1 / 60);
+    assert.strictEqual(r, 24);
+  });
+});

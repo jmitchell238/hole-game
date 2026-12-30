@@ -83,7 +83,7 @@ function endDrag(e) {
   joyActive = false;
   joyX = joyY = 0;
   renderer.domElement.classList.remove('dragging');
-  if (player) { player.tx = player.x; player.tz = player.z; }
+  if (player) releaseHole(player);
   // Reset joystick knob to center
   const knobEl = document.getElementById('joyKnob');
   knobEl.style.transform = 'translate(-50%, -50%)';
@@ -93,7 +93,10 @@ function endDrag(e) {
 }
 addEventListener('pointerup', endDrag);
 addEventListener('pointercancel', endDrag);
-addEventListener('blur', () => { dragging = false; activePointer = null; joyActive = false; joyX = joyY = 0; });
+addEventListener('blur', () => {
+  if (player && (dragging || joyActive)) releaseHole(player);
+  dragging = false; activePointer = null; joyActive = false; joyX = joyY = 0;
+});
 
 const keys = {};
 addEventListener('keydown', e => {

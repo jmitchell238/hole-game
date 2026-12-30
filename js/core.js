@@ -45,6 +45,17 @@ function tierRadiusFor(trueR, cap) {
   return cap ? Math.min(tierTarget, cap) : tierTarget;
 }
 
+/** Ease current towards target; the result does not depend on the frame rate. */
+function damp(current, target, rate, dt) {
+  return target + (current - target) * Math.exp(-rate * dt);
+}
+
+/** Swell a hole radius towards its tier radius, landing exactly on it. */
+function growStep(r, targetR, dt) {
+  const next = damp(r, targetR, 14, dt);
+  return Math.abs(targetR - next) <= 0.05 ? targetR : next;
+}
+
 /** Check if one hole can eat another. */
 function canEatR(holeR, propR) { return holeR >= propR * EAT_RATIO; }
 
@@ -215,7 +226,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     SIZE_TIERS, GROW, GROW_FALLOFF, EAT_RATIO, MATCH_TIME, PVP_GRACE, BOT_COUNT,
     clamp, dist, areaOf, sizeLevel,
-    growRadius, maxHoleRadiusFor, tierRadiusFor, canEatR, battleReward, checkinToday,
+    growRadius, maxHoleRadiusFor, tierRadiusFor, damp, growStep, canEatR, battleReward, checkinToday,
     playableLevelIds, botSkill, advancesLevel, rankHoles, sizeProgress,
     mulberry32, setRandSource, currentRandSource, rand, pick,
     makeGrid

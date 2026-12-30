@@ -114,10 +114,10 @@
 
     for (const r of radii) {
       syncPlayer(r);
-      for (let i = 0; i < 5; i++) { update(0.016); render(); }
+      for (let i = 0; i < 5; i++) { update(0.016); render(1 / 60); }
 
       const upd = measure(() => update(0.016), 40);
-      const ren = measure(() => render(), 40);
+      const ren = measure(() => render(1 / 60), 40);
 
       const streamed = typeof countStreamedProps === 'function' ? countStreamedProps() : objects.length;
       const meshes = typeof countSceneMeshes === 'function' ? countSceneMeshes() : -1;

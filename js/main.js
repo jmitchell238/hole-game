@@ -34,12 +34,12 @@ function init(level) {
   }
 
   refreshGround(true);
-  camPos.set(player.x, 200, player.z + 160);   // snap camera to the new spawn
+  cameraPose(camPos);                          // snap camera to the new spawn
   // Index props and only keep nearby / large-enough ones parented to the scene
   if (typeof rebuildSpatialIndex === 'function') rebuildSpatialIndex();
   // Snap camera pose so streaming uses a sensible view radius
   camera.position.copy(camPos);
-  camera.lookAt(player.x, 0, player.z);
+  lookAtHole();
   if (typeof streamProps === 'function' && GFX.streamProps) streamProps(true);
 
   // Initialize free camera if this is a freeCam level
@@ -89,6 +89,22 @@ function spawnPopup(h, pts) {
 
 // ---- Camera + render -----------------------------------------------------------
 let camPos = new THREE.Vector3(0, 200, 160);
+const CAM_RATE = 5;                    // how fast the camera follows
+const _camWant = new THREE.Vector3();  // scratch vectors, reused every frame
+const _screen = new THREE.Vector3();
+
+/** Where the camera wants to be for the player's position and size. */
+function cameraPose(out) {
+  // Distance ∝ r so the hole stays ~constant on-screen fraction (~30%)
+  const height = 12 + player.r * 3.9 + player.r * player.r * 0.008;
+  const depth = 10 + player.r * 3.3 + player.r * player.r * 0.0065;
+  return out.set(player.x, height, player.z + depth);
+}
+
+/** Aim a bit in front of the hole so the upper frame is ground, not void. */
+function lookAtHole() {
+  camera.lookAt(player.x, 0, player.z - player.r * 0.35 * 0.15);
+}
 
 function applyGfxSettings() {
   // Low-end: never enable shadow maps (huge cost). Desktop can toggle.
@@ -153,7 +169,7 @@ function autoDemoteToPerf() {
   }
 }
 
-function render() {
+function render(dt = 0) {
   // FreeCam mode: skip normal player-follow camera
   if (currentLevel && currentLevel.freeCam && typeof updateFreeCam === 'function') {
     updateFreeCam();
@@ -167,16 +183,13 @@ function render() {
     sun.target.position.set(sunX + 260, 0, sunZ - 180);
   } else {
     // Normal mode: camera follows hole
-    // Camera: distance ∝ r so hole stays ~constant on-screen fraction (~30%).
-    // Look slightly past the hole so more ground fills the frame (less empty sky).
-    let height = 12 + player.r * 3.9 + player.r * player.r * 0.008;
-    let depth = 10 + player.r * 3.3 + player.r * player.r * 0.0065;
-    const want = new THREE.Vector3(player.x, height, player.z + depth);
-    camPos.lerp(want, GFX.lowEnd ? 0.12 : 0.08);
+    cameraPose(_camWant);
+    camPos.set(
+      damp(camPos.x, _camWant.x, CAM_RATE, dt),
+      damp(camPos.y, _camWant.y, CAM_RATE, dt),
+      damp(camPos.z, _camWant.z, CAM_RATE, dt));
     camera.position.copy(camPos);
-    // Aim a bit in front of the hole so the upper half of the frame is ground, not void
-    const lookAhead = player.r * 0.35;
-    camera.lookAt(player.x, 0, player.z - lookAhead * 0.15);
+    lookAtHole();
 
     sun.position.set(player.x - 260, 520, player.z + 180);
     sun.target.position.set(player.x, 0, player.z);
@@ -214,7 +227,7 @@ function render() {
 
   // HUD tags every other frame (DOM writes are costly on old iOS)
   if (((_hudTick++) & 1) === 0) {
-    const v = new THREE.Vector3();
+    const v = _screen;
     for (const h of holes) {
       v.set(h.x, Math.max(4, h.r * 0.05), h.z).project(camera);
       if (v.z > 1 && !h.isPlayer) { h.tag.style.display = 'none'; continue; }
@@ -239,7 +252,7 @@ function render() {
       livePopups.splice(i, 1);
     } else {
       const h = popup.userData.hole;
-      const pv = new THREE.Vector3(h.x, 6, h.z).project(camera);
+      const pv = _screen.set(h.x, 6, h.z).project(camera);
       if (pv.z <= 1) {
         popup.style.left = (pv.x * 0.5 + 0.5) * FRAME.w + 'px';
         popup.style.top = (-pv.y * 0.5 + 0.5) * FRAME.h + 'px';
@@ -305,7 +318,7 @@ function endMatch() {
   const rank = player.eaten ? 0 : rankHoles(alive).indexOf(player) + 1;
 
   // Match reward: gold for size, bonus for the podium.
-  const reward = battleReward(player.eaten, player.r, rank);
+  const reward = battleReward(player.eaten, tierSize(player), rank);
 
   const levelUp = advancesLevel(rank, player.eaten);
   if (levelUp) SAVE.campaignLevel++;
@@ -332,7 +345,7 @@ function endMatch() {
 
   document.getElementById('playText').textContent = (player.eaten
     ? 'A bigger hole got you. Watch the leaderboard and keep your distance.'
-    : `Final size ${Math.round(player.r)} · ${currentLevel.progressLabel} ` +
+    : `Final size ${Math.round(tierSize(player))} · ${currentLevel.progressLabel} ` +
       Math.round((1 - objects.length/levelTotal)*100) + '%.')
     + ` You earned ${reward} 🪙.`;
   finalBoard.innerHTML = boardHtml(alive);
@@ -350,10 +363,11 @@ function loop(now) {
     // Single idle frame when paused — don't spin the GPU
     return;
   }
-  const dt = Math.min(0.05, (now - last) / 1000);
+  // The first frame's timestamp can predate `last`, so never step backwards
+  const dt = clamp((now - last) / 1000, 0, 0.05);
   last = now;
   update(dt);
-  render();
+  render(dt);
   updateHud(false);
   requestAnimationFrame(loop);
 }
