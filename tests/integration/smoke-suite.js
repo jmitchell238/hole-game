@@ -1,6 +1,6 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, race rules, battle-elimination, zero console errors.
-// ?only=<comma list> of level ids and/or race_rules, eat_cost, motion,
+// ?only=<comma list> of level ids and/or race_rules, eat_cost, motion, pit,
 // battle_elimination, stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
@@ -241,20 +241,26 @@
       SAVE.debug = true;
       SAVE.shadows = false;
       SAVE.campaignLevel = 1;
-      init(LEVELS.city);
+      // A landmark-sized prop, so the query pad has to follow STATS
+      STATS.smoke_landmark = { r: 60, h: 40 };
+      try { init(LEVELS.city); } finally { delete STATS.smoke_landmark; }
       for (const h of holes) if (!h.isPlayer) h.retarget = 99;  // no bot planning
       running = true;
 
       const query = PROP_GRID.queryCircle;
-      let queries = 0;
-      PROP_GRID.queryCircle = (...args) => { queries++; return query(...args); };
+      const pads = [];   // how far past each hole the queries reached
+      PROP_GRID.queryCircle = (x, z, radius, out) => {
+        const h = holes.find(o => o.x === x && o.z === z);
+        pads.push(h ? radius - h.r : NaN);
+        return query(x, z, radius, out);
+      };
       try { update(1/60); } finally { PROP_GRID.queryCircle = query; }
-      check('queries', queries <= holes.length,
-        'count=' + queries + ' holes=' + holes.length + ' props=' + objects.length);
+      check('queries', pads.length <= holes.length,
+        'count=' + pads.length + ' holes=' + holes.length + ' props=' + objects.length);
 
-      // The query pad (h.r + 40) has to cover the radius of anything edible
-      const widest = Math.max(...Object.values(STATS).map(s => s.r));
-      check('pad', widest <= 40, 'widest_prop_r=' + widest);
+      // The query pad has to cover the radius of anything edible
+      check('pad', pads.length > 0 && pads.every(pad => Math.abs(pad - 60) < 1e-9),
+        'widest_prop_r=60 pads=' + pads.join(','));
 
       // Leave items mid-fall, then start over
       player.trueR = 100;
@@ -471,6 +477,246 @@
       fails++;
     } finally {
       renderer.render = realRender;
+    }
+  }
+
+  // A hole you can see into (city, bare of props): what shows through the mouth,
+  // what the ground still hides, and how items lean and fall
+  function testPit() {
+    const check = (name, ok, detail) => {
+      log('SMOKE pit ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL pit ' + name); fails++; }
+    };
+    const added = [];
+    const add = mesh => { scene.add(mesh); added.push(mesh); return mesh; };
+    const box = (color, w, h, d, x, y, z) => {
+      const m = add(new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshBasicMaterial({ color, fog: false })));
+      m.position.set(x, y, z);
+      return m;
+    };
+    const drop = () => { for (const m of added.splice(0)) scene.remove(m); };
+    const gl = renderer.getContext();
+    const buf = new Uint8Array(4), ndcPoint = new THREE.Vector3();
+    // Render and read back the pixel a world point lands on (same tick)
+    const pixel = (x, y, z) => {
+      renderer.render(scene, camera);
+      ndcPoint.set(x, y, z).project(camera);
+      gl.readPixels(Math.floor((ndcPoint.x * 0.5 + 0.5) * gl.drawingBufferWidth),
+        Math.floor((ndcPoint.y * 0.5 + 0.5) * gl.drawingBufferHeight),
+        1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      return [buf[0], buf[1], buf[2]];
+    };
+    const isRed = p => p[0] > 120 && p[1] < 60 && p[2] < 60;
+    const isGreen = p => p[1] > 120 && p[0] < 60 && p[2] < 60;
+    const isBlue = p => p[2] > 20 && p[2] > 3 * p[0] && p[2] > 3 * p[1];
+    const isWallGreen = p => p[1] > 20 && p[1] > 3 * p[0] && p[1] > 3 * p[2];
+    const isSky = p => p[0] > 200 && p[1] < 60 && p[2] > 200;  // magenta backdrop
+
+    // A city match with no props, rivals removed, and the camera on the player
+    const bare = (x, z) => {
+      init(LEVELS.city);
+      for (const o of objects) destroyProp(o);
+      objects = [];
+      rebuildSpatialIndex();
+      for (const h of holes) if (!h.isPlayer) removeHole(h);
+      holes = [player];
+      scene.background = new THREE.Color(0xff00ff);
+      place(player, x, z, 24);
+      aim();
+    };
+    const place = (h, x, z, r) => {
+      h.x = x; h.z = z; h.tx = h.tz = null; h.vx = h.vz = 0;
+      h.trueR = h.r = r;
+      syncHole(h);
+      h.ring.visible = false;
+      if (h.ghost) h.ghost.visible = false;
+      if (h.deco) h.deco.visible = false;
+    };
+    const aim = () => { cameraPose(camPos); camera.position.copy(camPos); lookAtHole(); };
+    const rival = (x, z, r) => {
+      const h = makeHole(x, z, 'Rival', false);
+      holes.push(h);
+      place(h, x, z, r);
+      h.tx = x; h.tz = z; h.retarget = 999;
+      return h;
+    };
+    // Ground-level points well inside the given disc (clear of the rim)
+    const inside = (cx, cz, r, keep) => {
+      const points = [];
+      for (let i = -6; i <= 6; i++) for (let j = -6; j <= 6; j++) {
+        const x = cx + i * r / 8, z = cz + j * r / 8;
+        if (dist(x, z, cx, cz) <= r * 0.8 && (!keep || keep(x, z))) points.push([x, z]);
+      }
+      return points;
+    };
+    const oldColor = SAVE.color, oldDesign = SAVE.design;
+    try {
+      log('SMOKE section=pit');
+      SAVE.debug = true;
+      SAVE.shadows = false;
+      SAVE.campaignLevel = 1;
+      SAVE.color = 'emerald';
+      SAVE.design = null;
+      const r = 24;
+
+      // ---- Looking down into the pit ----
+      bare(0, 0);
+      box(0xff0000, 12, 2, 12, 0, -7, 0);
+      let p = pixel(0, -6, 0);
+      check('centre', isRed(p), 'rgb=' + p);
+      drop();
+      box(0xff0000, 300, 2, 300, 0, -7, 0);   // red everywhere below the ground
+      const outside = [[1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3], [2.5, 2]]
+        .map(([i, j]) => pixel(i * r, 0, j * r));
+      check('outside', outside.every(q => !isRed(q) && !isSky(q)), 'rgb=' + outside.join(' '));
+      drop();
+
+      box(0x00ff00, 6, 10, 6, 0, 5, 0);       // upright, above the ground
+      p = pixel(0, 10, 0);
+      check('upright', isGreen(p), 'rgb=' + p);
+      drop();
+
+      // A blob shadow over the mouth changes nothing inside it
+      box(0xff0000, 12, 2, 12, 0, -7, 0);
+      const bare0 = pixel(0, -6, 0).join();
+      add(_createBlobShadow(30, 10));
+      const shaded = pixel(0, -6, 0).join();
+      check('shadow_masked', shaded === bare0, 'without=' + bare0 + ' with=' + shaded);
+      drop();
+
+      // Deeper is darker; below the floor is gone
+      const depth = -player.cap.position.y;
+      const at = (y, z) => {
+        box(0xff0000, 8, 1, 8, 0, y - 0.5, z);
+        const q = pixel(0, y, z);
+        drop();
+        return q;
+      };
+      const high = at(-0.2 * depth, 0), low = at(-0.85 * depth, 0), under = at(-depth - 4, -6);
+      check('depth', depth >= 20 && depth <= HOLE_DEPTH && Math.abs(depth - 1.2 * r) < 0.01 &&
+        isRed(high) && low[0] < high[0] * 0.6 && !isRed(under) && !isSky(under),
+        'depth=' + depth.toFixed(1) + ' high=' + high + ' low=' + low + ' under=' + under);
+
+      // Moving on leaves no hole behind
+      box(0xff0000, 12, 2, 12, 0, -7, 0);
+      const before = pixel(0, -6, 0);
+      place(player, 70, 0, r);
+      p = pixel(0, -6, 0);
+      check('no_trail', isRed(before) && !isRed(p) && !isSky(p), 'before=' + before + ' after=' + p);
+      drop();
+
+      // ---- Hanging over the map edge ----
+      const W = currentLevel.world;
+      bare(0, -W);
+      box(0xff0000, 12, 2, 12, 0, -7, -W - 12);   // entirely past the edge
+      p = pixel(0, -6, -W - 10);
+      check('edge_centre', isRed(p), 'rgb=' + p);
+      let sky = inside(0, -W, r).filter(([x, z]) => isSky(pixel(x, 0, z))).length;
+      check('edge_no_sky', sky === 0, 'sky_pixels=' + sky + ' of=' + inside(0, -W, r).length);
+      drop();
+
+      // ---- Two overlapping holes ----
+      bare(0, 0);
+      const other = rival(1.2 * r, 0, r);
+      for (const x of [0, 0.6 * r, 1.2 * r]) box(0xff0000, 8, 2, 8, x, -7, 0);
+      const mids = [0, 0.6 * r, 1.2 * r].map(x => pixel(x, -6, 0));
+      check('overlap_boxes', mids.every(isRed), 'rgb=' + mids.join(' '));
+      drop();
+      const union = inside(0, 0, r).concat(inside(1.2 * r, 0, r));
+      sky = union.filter(([x, z]) => isSky(pixel(x, 0, z))).length;
+      check('overlap_no_sky', sky === 0, 'sky_pixels=' + sky + ' of=' + union.length);
+      box(0xff0000, 300, 2, 300, 0, -7, 0);
+      const around = [[-1.35, 0], [2.55, 0], [0.6, 1.35], [0.6, -1.35]]
+        .map(([i, j]) => pixel(i * r, 0, j * r));
+      check('overlap_outside', around.every(q => !isRed(q)), 'rgb=' + around.join(' '));
+      drop();
+      // Each opening shows only its own walls
+      const paint = (h, color) => {
+        h.wall.material.map = null;
+        h.wall.material.color.set(color);
+        h.wall.material.needsUpdate = true;
+      };
+      const shared = player.wall.material === other.wall.material;
+      if (!shared) { paint(player, 0x00ff00); paint(other, 0x0000ff); }
+      const onlyA = inside(0, 0, r, (x, z) => dist(x, z, 1.2 * r, 0) > r * 1.05);
+      const onlyB = inside(1.2 * r, 0, r, (x, z) => dist(x, z, 0, 0) > r * 1.05);
+      const seenA = onlyA.map(([x, z]) => pixel(x, 0, z)), seenB = onlyB.map(([x, z]) => pixel(x, 0, z));
+      const count = (list, f) => list.filter(f).length;
+      check('own_walls', !shared && count(seenA, isWallGreen) > 0 && count(seenB, isBlue) > 0 &&
+        count(seenA, isBlue) === 0 && count(seenB, isWallGreen) === 0,
+        'a_own=' + count(seenA, isWallGreen) + ' a_foreign=' + count(seenA, isBlue) +
+        ' b_own=' + count(seenB, isBlue) + ' b_foreign=' + count(seenB, isWallGreen));
+
+      // ---- Tipping flows into the fall ----
+      const up = new THREE.Vector3();
+      // How far the item's top has tilted, and how well that points at the hole
+      const lean = ob => {
+        up.set(0, 1, 0).applyQuaternion(ob.mesh.quaternion);
+        const flat = Math.hypot(up.x, up.z);
+        const dx = player.x - ob.mesh.position.x, dz = player.z - ob.mesh.position.z;
+        const d = Math.hypot(dx, dz);
+        return { angle: Math.acos(clamp(up.y, -1, 1)),
+          dot: flat > 1e-9 && d > 1e-9 ? (up.x * dx + up.z * dz) / (flat * d) : 0 };
+      };
+      const show = l => 'angle=' + l.angle.toFixed(3) + ' dot=' + l.dot.toFixed(3);
+      const yaw = 2.5;
+      const item = (x, z) => {
+        bare(x + 500, z);
+        rival(-x, -z + 300, 8);
+        addProp('house', x, z, yaw);
+        rebuildSpatialIndex();
+        running = true;
+        timeLeft = MATCH_TIME;
+        return objects[0];
+      };
+      const run = frames => { for (let i = 0; i < frames; i++) update(1 / 60); };
+
+      // Hole on the far side from the world centre, so "upright towards (0,0)" shows
+      let ob = item(-100, -60);
+      place(player, -122, -81, r);
+      run(40);
+      let l = lean(ob);
+      check('tip_toward', !ob.falling && l.angle > 0.1 && l.dot > 0.99, show(l));
+      place(player, -240, -190, r);           // gone, along much the same line
+      run(6);
+      l = lean(ob);
+      check('ease_toward', l.angle > 0.02 && l.dot > 0.98, show(l));
+      run(120);
+      l = lean(ob);
+      check('upright_again', l.angle < 1e-6 && ob.mesh.rotation.y === yaw,
+        show(l) + ' yaw=' + ob.mesh.rotation.y);
+
+      place(player, -122, -81, r);
+      run(40);
+      const tipped = ob.mesh.quaternion.clone(), tippedLean = lean(ob);
+      place(player, -116, -74, r);            // now past the rim
+      let prev = tipped.clone(), worst = 0;
+      for (let i = 0; i < 20; i++) {
+        update(1 / 60);
+        worst = Math.max(worst, prev.angleTo(ob.mesh.quaternion));
+        prev.copy(ob.mesh.quaternion);
+      }
+      l = lean(ob);
+      check('fall_no_snap', ob.falling && worst < 0.08 && l.angle > tippedLean.angle && l.dot > 0.9 &&
+        ob.mesh.rotation.y === yaw,
+        'worst_step=' + worst.toFixed(3) + ' rim_' + show(tippedLean) + ' falling_' + show(l) +
+        ' yaw=' + ob.mesh.rotation.y);
+
+      ob = item(-100, -60);
+      place(player, -100, -60, r);
+      run(20);
+      check('no_tumble', ob.falling && ob.mesh.rotation.x === 0 && ob.mesh.rotation.z === 0,
+        'x=' + ob.mesh.rotation.x.toFixed(3) + ' z=' + ob.mesh.rotation.z.toFixed(3));
+      running = false;
+    } catch (e) {
+      log('SMOKE FAIL pit exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    } finally {
+      drop();
+      SAVE.color = oldColor;
+      SAVE.design = oldDesign;
     }
   }
 
@@ -691,6 +937,7 @@
           race_rules: testRaceRules,
           eat_cost: testEatCost,
           motion: testMotion,
+          pit: testPit,
           battle_elimination: testBattleElimination,
           stacked_building: testStackedBuildingEating
         };

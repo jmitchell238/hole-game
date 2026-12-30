@@ -7,7 +7,7 @@ const renderer = new THREE.WebGLRenderer({
   antialias: false,
   powerPreference: 'high-performance',
   alpha: false,
-  stencil: false,
+  stencil: true,        // hole mouths cut the ground open (see holeLayer)
   depth: true,
   // lowp is enough for our unlit materials on A9X
   precision: GFX.lowEnd ? 'mediump' : 'highp',
@@ -29,6 +29,19 @@ renderer.domElement.addEventListener('webglcontextlost', e => {
 });
 
 const scene = new THREE.Scene();
+// A hole's mouth writes its own stencil number; its pit draws only on that
+// number, and everything lying flat on the ground only where there is none.
+// sortObjects is off, so renderOrder does nothing: draw order is scene order,
+// and this group is added first so every mouth is down before anything else.
+const holeLayer = new THREE.Group();
+scene.add(holeLayer);
+/** Draw this material only where stencil holds `ref` (0 = no hole there). */
+function drawAtStencil(mat, ref) {
+  mat.stencilWrite = true;   // turns the test on; the default ops keep the value
+  mat.stencilFunc = THREE.EqualStencilFunc;
+  mat.stencilRef = ref;
+  return mat;
+}
 const camera = new THREE.PerspectiveCamera(55, 16 / 9, 1, 5000);
 
 const FRAME = { w: 0, h: 0, x: 0, y: 0 };
@@ -134,9 +147,9 @@ function buildSkirt(level) {
   // Skip skirt on tablet — 4 extra full-width planes for little gain
   if (GFX.lowEnd) { skirt = null; return; }
   const W = level.world, D = HOLE_DEPTH + 12;
-  const mat = new THREE.MeshBasicMaterial({
+  const mat = drawAtStencil(new THREE.MeshBasicMaterial({
     color: level.skirtColor || 0x5a4a3a, side: THREE.DoubleSide, fog: false,
-  });
+  }), 0);
   skirt = new THREE.Group();
   for (const [x, z, ry] of [[0, -W, 0], [0, W, 0], [-W, 0, Math.PI / 2], [W, 0, Math.PI / 2]]) {
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(2 * W, D), mat);
@@ -172,7 +185,7 @@ function buildGround(level) {
   // Underlay (huge soil-colored plane) handles the edge look — fog off for late-game clarity.
   ground = new THREE.Mesh(
     new THREE.PlaneGeometry(2 * W, 2 * W, 1, 1),
-    new THREE.MeshBasicMaterial({ map: gtex, fog: false }));
+    drawAtStencil(new THREE.MeshBasicMaterial({ map: gtex, fog: false }), 0));
   ground.rotation.x = -Math.PI / 2;
   ground.matrixAutoUpdate = false;
   ground.updateMatrix();
@@ -186,7 +199,7 @@ function buildGround(level) {
   const UW = Math.max(W * 6, 4000);
   groundUnderlay = new THREE.Mesh(
     new THREE.PlaneGeometry(UW, UW, 1, 1),
-    new THREE.MeshBasicMaterial({ color: underColor, fog: false }));
+    drawAtStencil(new THREE.MeshBasicMaterial({ color: underColor, fog: false }), 0));
   groundUnderlay.rotation.x = -Math.PI / 2;
   groundUnderlay.position.y = -0.4;
   groundUnderlay.matrixAutoUpdate = false;
@@ -197,5 +210,5 @@ function buildGround(level) {
   refreshGround(true);
 }
 
-// API no-op — hole mouth discs handle the opening (hole.js)
+// API no-op — hole mouths cut the opening with the stencil (hole.js)
 function refreshGround() {}

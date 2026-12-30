@@ -21,6 +21,7 @@ let _lastStreamInScene = 0;
 let _spatialReady = false;
 let PROP_GRID = null;  // spatial hash grid for props
 let STACK_MAP = new Map();  // Map<stackId, obj[]> for fast stack lookups
+let SWALLOW_PAD = 0;        // widest prop radius: how far past a hole to look
 const ACTIVE_PROPS = [];    // falling or settling, advanced every frame
 const TIPPING_PROPS = [];   // leaning on a rim, or easing back upright
 
@@ -35,6 +36,10 @@ function rebuildSpatialIndex() {
   } else {
     PROP_GRID.clear();
   }
+
+  // The grid tests item centres, so a hole's query must reach this much further.
+  // Read once per match, after the level has registered its props.
+  SWALLOW_PAD = Math.max(...Object.values(STATS).map(s => s.r));
 
   // Rebuild stack index for fast stack lookups
   STACK_MAP.clear();

@@ -39,7 +39,7 @@ if [[ $# -eq 0 ]]; then
   GROUPS_TO_RUN=(
     "city,city-test,sizelab,stacked_building"
     "island,desert"
-    "medieval,winter,race_rules,eat_cost,motion,battle_elimination"
+    "medieval,winter,race_rules,eat_cost,motion,pit,battle_elimination"
   )
 else
   GROUPS_TO_RUN=("$(IFS=,; echo "$*")")

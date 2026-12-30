@@ -34,7 +34,7 @@ bash tests/integration/run-smoke.sh                    # everything, in three pa
 bash tests/integration/run-smoke.sh city race_rules      # only these
 ```
 
-Names are level ids or `race_rules`, `eat_cost`, `motion`, `battle_elimination`, `stacked_building`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
+Names are level ids or `race_rules`, `eat_cost`, `motion`, `pit`, `battle_elimination`, `stacked_building`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
 
 Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma list>`) in a desktop browser and read the on-page log / console.
 
@@ -44,6 +44,7 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 - `SMOKE <levelId> eaten=<N> grewTo=<R>` — ate N props, grew to radius R
 - `SMOKE eat_cost <check> <detail>` — grid queries per frame, and nothing mid-fall carried into the next match
 - `SMOKE motion <check> <detail>` — eased steering, stopping, growth and camera, and frame-rate independence
+- `SMOKE pit <check> <detail>` — pixel checks of what shows through the mouth, and how items lean and fall
 - `SMOKE race_rules <check> <detail>` — field size and clock, and the result of each finishing position
 - `SMOKE battle_elimination bot_eaten holes_eliminated=<N>` — battle elimination path triggered
 - `SMOKE RESULT pass|fail` — suite summary

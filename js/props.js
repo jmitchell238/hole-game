@@ -330,12 +330,12 @@ function _createBlobShadow(propRadius, propHeight) {
 
   // Create a flat plane for the shadow
   const geo = new THREE.PlaneGeometry(shadowRadius * 2, shadowRadius * 2, 1, 1);
-  const mat = new THREE.MeshBasicMaterial({
+  const mat = drawAtStencil(new THREE.MeshBasicMaterial({
     map: shadowTex,
     transparent: true,
     depthWrite: false,
     fog: false,
-  });
+  }), 0);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.rotation.x = -Math.PI / 2; // Lie flat on the ground
   mesh.position.y = shadowY;
@@ -883,6 +883,8 @@ function addProp(name, x, z, rotY, opts) {
     mesh.matrixAutoUpdate = false;
   }
   mesh.position.set(x, baseY, z);
+  // Yaw first, then lean: rotation.x and .z then tilt towards world z and x
+  mesh.rotation.order = 'XZY';
   mesh.rotation.y = rot;
   mesh.updateMatrix();
   mesh.matrixAutoUpdate = false;

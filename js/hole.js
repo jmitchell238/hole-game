@@ -1,13 +1,16 @@
 // Everything about the holes themselves: the visible pit, creating/removing a
 // hole, movement, and the grow/eat math.
 
-// The pit inside every hole: soil at the rim fading to black, with a
-// black floor far below so falling objects sink out of sight naturally.
+// The pit inside every hole: soil at the rim fading to black, with a black
+// floor that falling objects sink through and out of sight.
 // Fewer segments on tablets — same look at game camera distances.
 const HOLE_SEG = (typeof GFX !== 'undefined' && GFX.lowEnd) ? 12 : 32;
-const PIT_GEO = new THREE.CylinderGeometry(1, 1, HOLE_DEPTH, HOLE_SEG, 1, true);
+const PIT_GEO = new THREE.CylinderGeometry(1, 1, 1, HOLE_SEG, 1, true);
 const CAP_GEO = new THREE.CircleGeometry(1, HOLE_SEG);
-const CAP_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
+const PIT_MIN_DEPTH = 20;
+const PIT_DEPTH_PER_R = 1.2;          // visible depth, as a share of the radius
+const SHADE_LEVELS = [0.45, 0.7];     // dark sheets that dim whatever sinks below
+let _stencilId = 0;                   // each live hole needs its own number
 let PIT_MAT = null;
 
 // Rebuild the pit-wall material with the active level's soil colors
@@ -17,8 +20,8 @@ function setPitStyle(level) {
   const pitTex = canvasTex(4, 128, g => {
     const gr = g.createLinearGradient(0, 0, 0, 128);
     gr.addColorStop(0, soil[0]);
-    gr.addColorStop(0.18, soil[1]);
-    gr.addColorStop(0.55, '#000000');
+    gr.addColorStop(0.35, soil[1]);
+    gr.addColorStop(0.9, '#000000');
     g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
   });
   if (PIT_MAT) {
@@ -39,8 +42,8 @@ function customPitMaterial(hex) {
   const tex = canvasTex(4, 128, g => {
     const gr = g.createLinearGradient(0, 0, 0, 128);
     gr.addColorStop(0, shadeHex(hex, 0.9));
-    gr.addColorStop(0.2, shadeHex(hex, 0.35));
-    gr.addColorStop(0.6, '#000000');
+    gr.addColorStop(0.35, shadeHex(hex, 0.35));
+    gr.addColorStop(0.9, '#000000');
     g.fillStyle = gr; g.fillRect(0, 0, 4, 128);
   });
   return new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false });
@@ -69,26 +72,41 @@ function makeHole(x, z, name, isPlayer) {
       scene.add(deco);
     }
   }
-  // Pit walls + floor (shared unit geos, scaled by r in syncHole)
-  const wall = new THREE.Mesh(PIT_GEO, pitMat);
-  wall.position.set(x, -HOLE_DEPTH / 2, z);
-  const cap = new THREE.Mesh(CAP_GEO, CAP_MAT);
-  cap.rotation.x = -Math.PI / 2; cap.position.set(x, -HOLE_DEPTH + 1, z);
+  // Pit walls, floor and shade (shared unit geos, scaled in syncHole). The
+  // materials are per hole so that each pit shows only through its own mouth.
+  const stencil = _stencilId = _stencilId % 255 + 1;
+  const wall = new THREE.Mesh(PIT_GEO,
+    drawAtStencil(pitMat === PIT_MAT ? PIT_MAT.clone() : pitMat, stencil));
+  wall.position.set(x, 0, z);
+  const cap = new THREE.Mesh(CAP_GEO, drawAtStencil(
+    new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }), stencil));
+  cap.rotation.x = -Math.PI / 2; cap.position.set(x, 0, z);
+  const shadeMat = drawAtStencil(new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false, fog: false,
+  }), stencil);
+  const shades = SHADE_LEVELS.map(() => {
+    const shade = new THREE.Mesh(CAP_GEO, shadeMat);
+    shade.rotation.x = -Math.PI / 2; shade.position.set(x, 0, z);
+    holeLayer.add(shade);
+    return shade;
+  });
 
-  // Black mouth disc covers the solid ground plane where the hole is.
-  // (Cheaper than cutting ShapeGeometry or a full-screen discard shader.)
-  const mouth = new THREE.Mesh(
-    CAP_GEO,
-    new THREE.MeshBasicMaterial({ color: 0x050505, fog: false }));
+  // The mouth is invisible: it only marks where the ground must not be drawn.
+  // It sits exactly at ground level, flush with the top of the pit walls.
+  const mouth = new THREE.Mesh(CAP_GEO, new THREE.MeshBasicMaterial({
+    colorWrite: false, depthWrite: false, fog: false,
+    stencilWrite: true, stencilRef: stencil, stencilZPass: THREE.ReplaceStencilOp,
+  }));
   mouth.rotation.x = -Math.PI / 2;
-  mouth.position.set(x, 0.04, z);
+  mouth.position.set(x, 0, z);
+  mouth.renderOrder = -10;
 
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.88, 1.06, HOLE_SEG),
     new THREE.MeshBasicMaterial({ color: ringColor, fog: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(x, 0.22, z);
-  scene.add(wall); scene.add(cap); scene.add(mouth); scene.add(ring);
+  holeLayer.add(mouth); scene.add(wall); scene.add(cap); scene.add(ring);
 
   // Ghost ring (desktop only — depthTest:false is costly on A9X)
   let ghost = null;
@@ -110,7 +128,7 @@ function makeHole(x, z, name, isPlayer) {
   tag.style.color = tagColor;
   document.getElementById('tags').appendChild(tag);
   const startR = (typeof currentLevel !== 'undefined' && currentLevel && currentLevel.startR) || SIZE_TIERS[0];
-  return { wall, cap, mouth, ring, ghost, tag, deco, x, z, r: startR, trueR: startR, name, isPlayer,
+  return { wall, cap, shades, mouth, ring, ghost, tag, deco, x, z, r: startR, trueR: startR, name, isPlayer,
     tx: x, tz: z, vx: 0, vz: 0, retarget: 0, _ringLv: 1, _ringJitter: Math.random() * 0.06,
     pulseT: 0, _pulseLv: sizeLevel(startR),
     customPit: pitMat === PIT_MAT ? null : pitMat };
@@ -118,7 +136,11 @@ function makeHole(x, z, name, isPlayer) {
 
 function removeHole(h) {
   scene.remove(h.wall); scene.remove(h.cap); scene.remove(h.ring);
-  if (h.mouth) scene.remove(h.mouth);
+  holeLayer.remove(h.mouth);
+  h.mouth.material.dispose();
+  for (const shade of h.shades) holeLayer.remove(shade);
+  h.shades[0].material.dispose();   // shared by this hole's shades
+  h.cap.material.dispose();
   if (h.ghost) {
     scene.remove(h.ghost);
     if (h.ghost.geometry) h.ghost.geometry.dispose();
@@ -134,10 +156,9 @@ function removeHole(h) {
       }
     });
   }
-  if (h.customPit) {
-    if (h.customPit.map) h.customPit.map.dispose();
-    h.customPit.dispose();
-  }
+  // A clone of the level's pit material shares its texture, so keep that
+  if (h.customPit && h.customPit.map) h.customPit.map.dispose();
+  h.wall.material.dispose();
   h.tag.remove();
 }
 
@@ -161,12 +182,13 @@ function grow(h, addArea) {
   if (h.trueR > cap) h.trueR = cap;
 }
 
-// Push the pit/cap/ring/mouth meshes to the hole's current position and size.
+// Push the pit/shade/ring/mouth meshes to the hole's current position and size.
 function syncHole(h) {
   const cap = maxHoleRadius();
   if (h.trueR > cap) h.trueR = cap;
   const s = h.r;
-  h.wall.scale.set(s, 1, s);
+  const depth = clamp(s * PIT_DEPTH_PER_R, PIT_MIN_DEPTH, HOLE_DEPTH);
+  h.wall.scale.set(s, depth, s);
   h.cap.scale.set(s, s, s);
   // Each size gain sends a short pulse through the ring (looks only)
   const currentLv = sizeLevel(h.trueR);
@@ -175,13 +197,15 @@ function syncHole(h) {
   const ringS = h.pulseT > 0
     ? s * (1 + 0.08 * Math.sin(Math.PI * (1 - h.pulseT / RING_PULSE_TIME))) : s;
   h.ring.scale.set(ringS, ringS, ringS);
-  h.wall.position.x = h.x; h.wall.position.z = h.z;
-  h.cap.position.x = h.x;  h.cap.position.z = h.z;
-  h.ring.position.x = h.x; h.ring.position.z = h.z;
-  if (h.mouth) {
-    h.mouth.scale.set(s, s, s);
-    h.mouth.position.x = h.x; h.mouth.position.z = h.z;
+  h.wall.position.set(h.x, -depth / 2, h.z);
+  h.cap.position.set(h.x, -depth, h.z);
+  for (let i = 0; i < h.shades.length; i++) {
+    h.shades[i].scale.set(s, s, s);
+    h.shades[i].position.set(h.x, -depth * SHADE_LEVELS[i], h.z);
   }
+  h.ring.position.x = h.x; h.ring.position.z = h.z;
+  h.mouth.scale.set(s, s, s);
+  h.mouth.position.x = h.x; h.mouth.position.z = h.z;
 
   if (h.ghost) {
     h.ghost.scale.set(ringS, ringS, ringS);
@@ -189,7 +213,6 @@ function syncHole(h) {
   }
 
   // Scale y-offsets with radius to prevent z-fighting at large sizes
-  if (h.mouth) h.mouth.position.y = 0.04 + s * 0.010;
   h.ring.position.y = 0.22 + (h._ringJitter || 0) + s * 0.014;
   if (h.ghost) h.ghost.position.y = 0.30 + s * 0.018;
 

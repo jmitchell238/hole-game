@@ -49,13 +49,13 @@ const _started = [];  // items that began falling this frame
  *  hole in `holes` order wins a contested item. Returns the new fallers. */
 function swallowPass() {
   _started.length = 0;
-  for (const ob of TIPPING_PROPS) { ob._tipTarget = 0; ob._tipHX = 0; ob._tipHZ = 0; }
+  for (const ob of TIPPING_PROPS) ob._tipTarget = 0;  // _tipHole stays: lean back towards it
   if (currentLevel.noEat) return _started;
 
   for (const h of holes) {
     _nearby.length = 0;
     // The pad must cover the widest prop, since the grid tests item centres
-    PROP_GRID.queryCircle(h.x, h.z, h.r + 40, _nearby);
+    PROP_GRID.queryCircle(h.x, h.z, h.r + SWALLOW_PAD, _nearby);
     for (const ob of _nearby) {
       if (ob.falling || ob.settling || ob.baseY > 0.5 || !canEat(h, ob.r)) continue;
       const d = dist(h.x, h.z, ob.x, ob.z);
@@ -74,7 +74,7 @@ function swallowPass() {
           ob._tipTarget = 0;
           TIPPING_PROPS.push(ob);
         }
-        if (t > ob._tipTarget) { ob._tipTarget = t; ob._tipHX = h.x; ob._tipHZ = h.z; }
+        if (t > ob._tipTarget) { ob._tipTarget = t; ob._tipHole = h; }
       }
     }
   }
@@ -111,7 +111,7 @@ function advanceFalling(ob, dt) {
     ob.mesh.position.x = h.x + dx/dd*maxD;
     ob.mesh.position.z = h.z + dz/dd*maxD;
   }
-  // Tilt/topple toward the hole as it falls
+  // Keep toppling toward the hole, carrying on from the lean it had at the rim
   const dirToHoleX = h.x - ob.mesh.position.x;
   const dirToHoleZ = h.z - ob.mesh.position.z;
   const dirDist = Math.hypot(dirToHoleX, dirToHoleZ);
@@ -122,12 +122,9 @@ function advanceFalling(ob, dt) {
     const dirXNorm = dirToHoleX / dirDist;
     const dirZNorm = dirToHoleZ / dirDist;
     const tiltAmount = leanStrength * 2.2;
-    ob.mesh.rotation.z += dirXNorm * tiltAmount * dt;
+    ob.mesh.rotation.z -= dirXNorm * tiltAmount * dt;
     ob.mesh.rotation.x += dirZNorm * tiltAmount * dt;
   }
-  // Residual tumble for physics feel
-  ob.mesh.rotation.x += dt * 0.3;
-  ob.mesh.rotation.z += dt * 0.2;
   // Growth counts once it's fully below the surface…
   if (!ob.swallowed && ob.mesh.position.y < -(ob.h + 3)) {
     grow(h, areaOf(ob.r)); ob.swallowed = true;
@@ -173,8 +170,8 @@ function easeTipping(dt) {
 
     if (ob._teeter > 0.003) {
       if (typeof thawProp === 'function') thawProp(ob.mesh);
-      const dx = ob._tipHX - ob.x;
-      const dz = ob._tipHZ - ob.z;
+      const dx = ob._tipHole.x - ob.x;
+      const dz = ob._tipHole.z - ob.z;
       const len = Math.hypot(dx, dz);
       if (len > 0.001) {
         const ang = ob._teeter * 0.55;
