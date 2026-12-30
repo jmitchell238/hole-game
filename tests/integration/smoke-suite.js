@@ -1,6 +1,6 @@
 // VoidRush per-level integration smoke suite.
-// Tests: boot, eating, solo-win, battle-elimination, zero console errors.
-// ?only=<comma list> of level ids and/or solo_win, battle_elimination,
+// Tests: boot, eating, race rules, battle-elimination, zero console errors.
+// ?only=<comma list> of level ids and/or race_rules, battle_elimination,
 // stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
@@ -17,11 +17,7 @@
     if (logEl) logEl.textContent = lines.join('\n');
   }
 
-  // Capture errors (can be suppressed during specific tests)
-  let errorHandlingEnabled = true;
-
   window.addEventListener('error', (e) => {
-    if (!errorHandlingEnabled) return;
     const msg = 'JS error: ' + (e.error ? e.error.message : e.message);
     errorLog.push(msg);
     log('SMOKE FAIL ' + msg);
@@ -29,7 +25,6 @@
   });
 
   window.addEventListener('unhandledrejection', (e) => {
-    if (!errorHandlingEnabled) return;
     const msg = 'Unhandled rejection: ' + (e.reason ? e.reason.message || e.reason : 'unknown');
     errorLog.push(msg);
     log('SMOKE FAIL ' + msg);
@@ -74,7 +69,8 @@
       const currentCount = objects.filter(o => !o.dead).length;
       eaten = levelTotal - currentCount;
 
-      if (eaten > 0) break;  // Stop if we've eaten something
+      // Stop once a prop is gone and this hole has grown (bots eat props too)
+      if (eaten > 0 && hole.trueR > startTrueR) break;
     }
 
     return { eaten, grewTo: hole.trueR, startR: startTrueR };
@@ -95,8 +91,7 @@
       // ---- Boot test ----
       SAVE.debug = true;
       SAVE.shadows = false;
-      SAVE.campaignLevel = 1;  // solo mode by default
-      battleMode = false;
+      SAVE.campaignLevel = 1;
       running = false;
 
       const t0 = performance.now();
@@ -105,6 +100,13 @@
 
       const propsCount = objects.length;
       log('SMOKE ' + levelId + ' boot props=' + propsCount + ' boot_ms=' + Math.round(bootMs));
+
+      const bots = holes.length - 1;
+      log('SMOKE ' + levelId + ' bots=' + bots);
+      if (bots !== (level.noEat ? 0 : BOT_COUNT)) {
+        log('SMOKE FAIL ' + levelId + ' wrong_bot_count=' + bots);
+        fails++;
+      }
 
       if (propsCount <= 0) {
         log('SMOKE FAIL ' + levelId + ' no_props');
@@ -134,6 +136,16 @@
         }
       } else {
         log('SMOKE ' + levelId + ' eaten=0 grewTo=' + Math.round(player.trueR) + ' (noEat mode)');
+        // A lab must keep running with no rivals and a frozen timer
+        running = true;
+        const before = timeLeft;
+        for (let i = 0; i < 30; i++) update(1/60);
+        if (!running || timeLeft !== before) {
+          log('SMOKE FAIL ' + levelId + ' lab_ended_or_timer_ran running=' + running + ' timeLeft=' + timeLeft);
+          fails++;
+        } else {
+          log('SMOKE ' + levelId + ' lab_still_running timeLeft=' + timeLeft);
+        }
       }
 
       running = false;
@@ -146,72 +158,72 @@
     }
   }
 
-  // Test solo win path (city level only)
-  function testSoloWin() {
+  // Race rules: full field, 150s clock, and who moves up a level (city)
+  function testRaceRules() {
+    const check = (name, ok, detail) => {
+      log('SMOKE race_rules ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL race_rules ' + name); fails++; }
+    };
+    // Set up a level-1 match, arrange true sizes, then let the clock run out
+    const finish = (playerR, botR) => {
+      SAVE.campaignLevel = 1;
+      init(LEVELS.city);
+      player.trueR = playerR;
+      for (const h of holes) if (!h.isPlayer) h.trueR = botR;
+      running = true;
+      timeLeft = 0.001;
+      update(1/60);
+    };
+    const results = () => 'level=' + SAVE.campaignLevel +
+      ' headline="' + document.getElementById('matchResult').textContent + '"' +
+      ' button="' + document.getElementById('startBtn').textContent + '"';
+    const shows = (headline, button) =>
+      document.getElementById('matchResult').textContent === headline &&
+      document.getElementById('startBtn').textContent === button;
     try {
-      log('SMOKE section=solo_win');
-
-      const levelId = 'city';
-      const level = LEVELS[levelId];
-      if (!level) {
-        log('SMOKE FAIL missing_level id=' + levelId);
-        fails++;
-        return;
-      }
-
+      log('SMOKE section=race_rules');
       SAVE.debug = true;
       SAVE.shadows = false;
       SAVE.campaignLevel = 1;
-      battleMode = false;
+      init(LEVELS.city);
+      check('field', holes.length === 6 && timeLeft === 150,
+        'holes=' + holes.length + ' timeLeft=' + timeLeft);
+      check('leaderboard', !document.getElementById('board').classList.contains('hidden'), 'shown');
 
-      init(level);
+      // The bar tracks progress to the next size, then reads Max size
+      const bar = () => document.getElementById('progressPct').textContent + ' ' +
+        document.getElementById('progressFill').style.width;
+      player.trueR = 8.5; updateHud(true);
+      check('bar_next', bar() === 'Next size 50%', bar());
+      player.trueR = maxHoleRadius(); updateHud(true);
+      check('bar_max', bar() === 'Max size 100%', bar());
 
-      // Set devoured area to just above target
-      devouredArea = levelTotalArea * ((targetPct / 100) + 0.01);
+      // A normal Play press never picks a test map
+      SAVE.debug = false;
+      start();
+      check('start', !currentLevel.debugOnly && holes.length === 6,
+        'level=' + currentLevel.id + ' holes=' + holes.length);
+      running = false;
+      SAVE.debug = true;
 
+      // Same size tier: the truly bigger hole must rank first
+      finish(13.9, 12.1);
+      check('biggest_advances', !running && SAVE.campaignLevel === 2 &&
+        shows('You win! 🏆', 'Next level'), results());
+
+      finish(8, 30);
+      check('smallest_stays', !running && SAVE.campaignLevel === 1 &&
+        shows('You placed #6. Top 3 moves up.', 'Try again'), results());
+
+      SAVE.campaignLevel = 1;
+      init(LEVELS.city);
       running = true;
-      timeLeft = 300;
-      last = performance.now();
-
-      update(0.016);
-
-      // Check that soloWon flag was set
-      if (!soloWon) {
-        log('SMOKE FAIL solo_win not_triggered');
-        fails++;
-        return;
-      }
-
-      log('SMOKE solo_win soloWon=true');
-
-      // Run more ticks for endMatch to complete (need ~2.5s for winDelay)
-      // endMatch() sets running=false early, before accessing DOM elements
-      // Suppress error handling during this phase since endMatch() may fail accessing DOM
-      errorHandlingEnabled = false;
-      let updateException = null;
-      try {
-        for (let i = 0; i < 200; i++) {
-          update(0.016);
-          if (!running) break;
-        }
-      } catch (updateErr) {
-        updateException = updateErr;
-      }
-      errorHandlingEnabled = true;
-
-      if (updateException && running) {
-        // Exception prevented proper completion
-        log('SMOKE FAIL solo_win exception=' + (updateException.message || updateException));
-        fails++;
-      } else if (running) {
-        log('SMOKE FAIL solo_win match_not_ended');
-        fails++;
-      } else {
-        log('SMOKE solo_win match_ended');
-      }
+      player.eaten = true;
+      endMatch();
+      check('swallowed_stays', SAVE.campaignLevel === 1 &&
+        shows('Swallowed! 💀', 'Try again'), results());
     } catch (e) {
-      errorHandlingEnabled = true;
-      log('SMOKE FAIL solo_win exception=' + (e.message || e));
+      log('SMOKE FAIL race_rules exception=' + (e.message || e));
       log(e.stack || '');
       fails++;
     }
@@ -232,18 +244,12 @@
 
       SAVE.debug = true;
       SAVE.shadows = false;
-      SAVE.campaignLevel = 5;  // battle level (5 % 5 === 0)
+      SAVE.campaignLevel = 5;
       localStorage.removeItem('holeRoyale.save.v1');  // ensure no saved state interferes
 
       init(level);
 
-      // Verify battle mode and bot spawning
-      if (!battleMode) {
-        log('SMOKE FAIL battle_mode not_enabled');
-        fails++;
-        return;
-      }
-
+      // Verify bot spawning
       const botCount = holes.length - 1;  // holes.length includes player
       log('SMOKE battle_elimination bots=' + botCount);
 
@@ -319,8 +325,7 @@
 
       SAVE.debug = true;
       SAVE.shadows = false;
-      SAVE.campaignLevel = 1;  // solo mode
-      battleMode = false;
+      SAVE.campaignLevel = 1;
 
       init(level);
 
@@ -401,6 +406,12 @@
       try {
         log('SMOKE version=' + GAME_VERSION);
 
+        // Errors thrown while the game scripts loaded
+        for (const msg of window.__loadErrors || []) {
+          log('SMOKE FAIL load_error ' + msg);
+          fails++;
+        }
+
         // Verify critical DOM elements exist
         const criticalElems = ['matchResult', 'playText', 'finalBoard', 'startBtn', 'pauseBtn', 'board', 'overlay', 'tags'];
         for (const id of criticalElems) {
@@ -432,7 +443,7 @@
 
         // Sections that run on the city level, in this order
         const specialTests = {
-          solo_win: testSoloWin,
+          race_rules: testRaceRules,
           battle_elimination: testBattleElimination,
           stacked_building: testStackedBuildingEating
         };
@@ -454,7 +465,7 @@
           if (wanted(levelId)) testLevel(levelId);
         }
 
-        // Test solo win, battle elimination, and stacked building eating on city
+        // Test race rules, battle elimination, and stacked building eating on city
         if (LEVELS['city']) {
           for (const name of Object.keys(specialTests)) {
             if (wanted(name)) specialTests[name]();

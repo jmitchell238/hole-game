@@ -12,51 +12,89 @@
   </style>
 </head>
 <body>
-  <div id="frame">
-    <div id="tags"></div>
-    <div id="levelUp" class="hidden"></div>
-    <div id="hud" class="hidden">
-      <div id="timer">2:00</div>
-      <div id="sizeInfo">Size 12</div>
-      <div id="progressInfo"></div>
-      <div id="hint"></div>
+  <!-- Same elements as index.html, so matches can finish for real -->
+<div id="frame">
+<div id="tags"></div>
+<div id="levelUp" class="hidden"></div>
+<div id="hud" class="hidden">
+  <div id="timer">2:00</div>
+  <div id="sizeInfo">Size 1/20</div>
+  <div id="progressWrap"><div id="progressFill"></div><span id="progressPct">0%</span></div>
+  <div id="hint">Drag to steer · ⏸ or ESC pauses</div>
+</div>
+<div id="board" class="hidden"><h3>Leaderboard</h3><div id="rows"></div></div>
+<button id="pauseBtn" class="hidden">⏸</button>
+<div id="joy" class="hidden"><div id="joyKnob"></div></div>
+
+<div id="overlay" class="menu hidden">
+  <div id="versionTag"></div>
+  <div id="storePage" class="page hidden">
+    <h1>Store</h1>
+    <div class="gold" id="goldStore">🪙 0</div>
+    <div id="holePreview" class="hole-preview" aria-live="polite">
+      <canvas id="holePreviewCanvas" width="280" height="280" aria-hidden="true"></canvas>
+      <div id="holePreviewLabel" class="hole-preview-label">Your hole</div>
     </div>
-    <div id="board" class="hidden"><h3>Leaderboard</h3><div id="rows"></div></div>
-    <button id="pauseBtn" class="hidden">⏸</button>
-    <div id="joy" class="hidden"><div id="joyKnob"></div></div>
-    <div id="overlay" class="menu hidden">
-      <div id="versionTag"></div>
-      <div id="storePage" class="page hidden"></div>
-      <div id="playPage" class="page">
-        <h1 id="logo">VoidRush</h1>
-        <h2 id="matchResult" class="hidden"></h2>
-        <div id="levelInfo"></div>
-        <div class="gold" id="goldPlay"></div>
-        <p id="playText"></p>
-        <div id="finalBoard" class="hidden"></div>
-        <button id="startBtn">Play</button>
-      </div>
-      <div id="settingsPage" class="page hidden">
-        <input type="checkbox" id="shadowsChk" />
-        <select id="controlsSel"><option value="touch">touch</option></select>
-        <button id="fsBtn"></button>
-        <input type="checkbox" id="debugChk" />
-        <div id="debugSection" class="hidden"><div id="levelSelect"></div>
-          <button id="unlockAllBtn"></button></div>
-        <button id="resetBtn"></button>
-        <div id="versionSetting"></div>
-      </div>
-      <nav id="tabbar">
-        <button id="tabStore"></button>
-        <button id="tabPlay" class="active"></button>
-        <button id="tabSettings"></button>
-      </nav>
-    </div>
-    <div id="pauseMenu" class="menu hidden"></div>
+    <button id="checkinBtn">Daily check-in · +10 🪙</button>
+    <h3 class="storeHead">Hole colors</h3>
+    <div id="colorGrid" class="grid"></div>
+    <h3 class="storeHead">Hole designs</h3>
+    <div id="designGrid" class="grid"></div>
   </div>
+
+  <div id="playPage" class="page">
+    <h1 id="logo"><span class="lv">Void</span><span class="lr">Rush</span></h1>
+    <h2 id="matchResult" class="hidden"></h2>
+    <div id="levelInfo"></div>
+    <div class="gold" id="goldPlay">🪙 0</div>
+    <p id="playText"><b>Drag</b> to steer your hole. Swallow anything small enough to fit and you grow. Rivals can swallow you too, so stay clear of bigger holes. <b>Biggest hole when time runs out wins.</b></p>
+    <div id="finalBoard" class="hidden"></div>
+    <button id="startBtn">Play</button>
+  </div>
+
+  <div id="settingsPage" class="page hidden">
+    <h1>Settings</h1>
+    <label class="setting"><input type="checkbox" id="shadowsChk" />
+      Shadows (prettier, but slower on tablets — applies next match)</label>
+    <label class="setting"><input type="checkbox" id="fpsChk" />
+      Show FPS (frames per second)</label>
+    <label class="setting">Controls: <select id="controlsSel"><option value="touch">Touchscreen (joystick)</option><option value="keyboard">Keyboard &amp; mouse</option></select></label>
+    <label class="setting">Graphics: <select id="gfxSel"><option value="auto">Auto (recommended)</option><option value="high">High quality</option><option value="perf">Performance</option></select></label>
+    <button id="fsBtn" class="secondary">Toggle full screen</button>
+    <label class="setting"><input type="checkbox" id="debugChk" /> 🐞 Debug mode</label>
+    <div id="debugSection" class="hidden">
+      <h3 class="storeHead">🐞 Debug</h3>
+      <div id="levelSelect"></div>
+      <button id="unlockAllBtn" class="secondary">Unlock all cosmetics</button>
+    </div>
+    <button id="resetBtn" class="secondary danger">Reset all progress</button>
+    <div id="versionSetting" class="versionLine"></div>
+  </div>
+
+  <nav id="tabbar">
+    <button id="tabStore">Store</button>
+    <button id="tabPlay" class="active">Play</button>
+    <button id="tabSettings">Settings</button>
+  </nav>
+</div>
+
+<div id="pauseMenu" class="menu hidden">
+  <h1>Paused</h1>
+  <p>Take a breather. The other holes are frozen too.</p>
+  <button id="resumeBtn">Resume</button>
+  <button id="restartBtn" class="secondary">Restart match</button>
+  <button id="exitBtn" class="secondary danger">Exit to main menu</button>
+</div>
+</div><!-- /frame -->
+
   <div id="log">SMOKE boot…</div>
 
   <link rel="stylesheet" href="../../css/style.css" />
+  <script>
+    // Catch errors thrown while the game scripts load (before smoke-suite.js)
+    window.__loadErrors = [];
+    window.addEventListener('error', e => window.__loadErrors.push(e.message));
+  </script>
   <script src="../../js/vendor/three.min.js"></script>
   <script src="../../js/vendor/GLTFLoader.js"></script>
   <script src="../../js/core.js"></script>

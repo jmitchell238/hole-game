@@ -26,7 +26,7 @@ There's no build step. The scripts are plain `<script>` tags that share global s
 
 ## Levels
 
-Each file in `js/levels/` calls `registerLevel({...})`, which adds it to `LEVELS` in `js/config.js`. When a match starts, `start()` in `js/main.js` picks a random level from `LEVELS`, unless debug mode is on and a level is selected. The level picker in `js/hud.js` builds one button per registered level.
+Each file in `js/levels/` calls `registerLevel({...})`, which adds it to `LEVELS` in `js/config.js`. When a match starts, `start()` in `js/main.js` picks a random level from `LEVELS` (skipping those marked `debugOnly`), unless debug mode is on and a level is selected. The level picker in `js/hud.js` builds one button per registered level.
 
 ## Performance
 

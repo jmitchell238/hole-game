@@ -18,22 +18,20 @@ function init(level) {
   buildGround(level);
   level.populate(addProp);
   levelTotal = objects.length;
-  levelTotalArea = 0;
-  for (const o of objects) levelTotalArea += areaOf(o.r);
-  devouredArea = 0; winDelay = 0;
   player = makeHole(level.playerSpawn[0], level.playerSpawn[1], 'You', true);
   holes.push(player);
 
-  // Determine if this is a battle level
-  battleMode = isBattleLevel(SAVE.campaignLevel);
-  if (battleMode) {
-    // Battle level: spawn exactly 5 bots
+  // Bot rivals; labs (noEat) play alone
+  if (!level.noEat) {
     const names = BOT_NAMES.slice().sort(() => Math.random()-0.5);
-    const spawns = level.botSpawns;
-    for (let i = 0; i < 5 && i < spawns.length && i < names.length; i++)
-      holes.push(makeHole(spawns[i][0], spawns[i][1], names[i], false));
+    const spawns = level.botSpawns || [];
+    const skill = botSkill(SAVE.campaignLevel);
+    for (let i = 0; i < BOT_COUNT && i < spawns.length && i < names.length; i++) {
+      const bot = makeHole(spawns[i][0], spawns[i][1], names[i], false);
+      bot.skill = skill;
+      holes.push(bot);
+    }
   }
-  // Solo level: no bots (holes = [player] only)
 
   refreshGround(true);
   camPos.set(player.x, 200, player.z + 160);   // snap camera to the new spawn
@@ -60,22 +58,11 @@ function init(level) {
     if (document.getElementById('hud')) document.getElementById('hud').style.display = 'block';
   }
 
-  // Timer: solo 300s, battle always 150s (fixed pacing, no level override)
-  const isSolo = !battleMode;
-  timeLeft = isSolo ? 300 : MATCH_TIME;
-  matchTime = isSolo ? 300 : MATCH_TIME;   // set global for grace period calculation
+  timeLeft = MATCH_TIME;
+  matchTime = MATCH_TIME;
 
-  // Solo objective: target percentage increases with campaign level
-  targetPct = (currentLevel && currentLevel.targetPct != null) ? currentLevel.targetPct : soloTargetPct(SAVE.campaignLevel);
-  soloWon = false;
-
-  // Hide leaderboard during solo, show during battles
-  const board = document.getElementById('board');
-  if (isSolo) {
-    board.classList.add('hidden');
-  } else {
-    board.classList.remove('hidden');
-  }
+  // A lab has no rivals, so no leaderboard
+  document.getElementById('board').classList.toggle('hidden', !!level.noEat);
 
   lastLevel = 1;
 }
@@ -296,7 +283,7 @@ function togglePause() {
 
 function start() {
   const forced = SAVE.debug && selectedLevelId;
-  init(LEVELS[forced ? selectedLevelId : pick(Object.keys(LEVELS))]);
+  init(LEVELS[forced ? selectedLevelId : pick(playableLevelIds(LEVELS))]);
   dragging = false;
   overlay.classList.add('hidden'); finalBoard.classList.add('hidden');
   document.getElementById('matchResult').classList.add('hidden');
@@ -315,87 +302,45 @@ function endMatch() {
   joyShow(false);
   const alive = holes.slice();
 
-  // Solo level handling
-  if (!battleMode) {
-    let reward, resultText, btnText;
-    if (soloWon) {
-      // Solo win
-      const levelJustBeaten = SAVE.campaignLevel;
-      SAVE.campaignLevel++;
-      reward = soloReward(true, player.r);
-      resultText = `Level ${levelJustBeaten} cleared! 🎉`;
-      btnText = 'Next level';
-    } else {
-      // Solo loss (time ran out)
-      const devourPct = Math.round(levelTotalArea > 0 ? (devouredArea / levelTotalArea) * 100 : 0);
-      reward = soloReward(false, player.r);
-      resultText = `Time's up — devoured ${devourPct}% (goal ${Math.round(targetPct)}%)`;
-      btnText = 'Retry level';
-    }
-    SAVE.gold += reward;
-    persistSave();
-    updateGold();
+  const rank = player.eaten ? 0 : rankHoles(alive).indexOf(player) + 1;
 
-    // If an update arrived during the match, reload now that the reward is saved
-    if (window.__pendingReload) {
-      window.__reloaded = true;
-      location.reload();
-      return;
-    }
+  // Match reward: gold for size, bonus for the podium.
+  const reward = battleReward(player.eaten, player.r, rank);
 
-    // Write result to #matchResult, NOT to #logo h1
-    const matchResultEl = document.getElementById('matchResult');
-    matchResultEl.textContent = resultText;
-    matchResultEl.classList.remove('hidden');
+  const levelUp = advancesLevel(rank, player.eaten);
+  if (levelUp) SAVE.campaignLevel++;
+  SAVE.gold += reward;
+  persistSave();
+  updateGold();
 
-    document.getElementById('playText').textContent = `You earned ${reward} 🪙.`;
-    finalBoard.classList.add('hidden');  // No leaderboard for solo
-    document.getElementById('startBtn').textContent = btnText;
-    pauseBtn.classList.add('hidden');
-    showTab('play');
-    overlay.classList.remove('hidden');
-  } else {
-    // Battle mode handling
-    const ranked = [...alive].sort((a,b)=>b.r-a.r);
-    const rank = player.eaten ? 0 : ranked.indexOf(player)+1;
-
-    // Match reward: gold for size, bonus for the podium.
-    const reward = battleReward(player.eaten, player.r, rank);
-
-    // Battle level always advances, even if swallowed
-    SAVE.campaignLevel++;
-    SAVE.gold += reward;
-    persistSave();
-    updateGold();
-
-    // If an update arrived during the match, reload now that the reward is saved
-    if (window.__pendingReload) {
-      window.__reloaded = true;
-      location.reload();
-      return;
-    }
-
-    // Write result to #matchResult, NOT to #logo h1
-    const matchResultEl = document.getElementById('matchResult');
-    matchResultEl.textContent =
-      player.eaten ? 'Swallowed! 💀'
-      : rank === 1 && alive.length === 1 ? 'You ate everyone! 🏆'
-      : rank === 1 ? 'You win! 🏆'
-      : `You placed #${rank}`;
-    matchResultEl.classList.remove('hidden');
-
-    document.getElementById('playText').textContent = (player.eaten
-      ? 'A bigger hole got you. Watch the leaderboard and keep your distance.'
-      : `Final size ${Math.round(player.r)} · ${currentLevel.progressLabel} ` +
-        Math.round((1 - objects.length/levelTotal)*100) + '%.')
-      + ` You earned ${reward} 🪙.`;
-    finalBoard.innerHTML = boardHtml(alive);
-    finalBoard.classList.remove('hidden');
-    document.getElementById('startBtn').textContent = 'Next level';
-    pauseBtn.classList.add('hidden');
-    showTab('play');
-    overlay.classList.remove('hidden');
+  // If an update arrived during the match, reload now that the reward is saved
+  if (window.__pendingReload) {
+    window.__reloaded = true;
+    location.reload();
+    return;
   }
+
+  // Write result to #matchResult, NOT to #logo h1
+  const matchResultEl = document.getElementById('matchResult');
+  matchResultEl.textContent =
+    player.eaten ? 'Swallowed! 💀'
+    : rank === 1 && alive.length === 1 ? 'You ate everyone! 🏆'
+    : rank === 1 ? 'You win! 🏆'
+    : rank <= 3 ? `You placed #${rank}`
+    : `You placed #${rank}. Top 3 moves up.`;
+  matchResultEl.classList.remove('hidden');
+
+  document.getElementById('playText').textContent = (player.eaten
+    ? 'A bigger hole got you. Watch the leaderboard and keep your distance.'
+    : `Final size ${Math.round(player.r)} · ${currentLevel.progressLabel} ` +
+      Math.round((1 - objects.length/levelTotal)*100) + '%.')
+    + ` You earned ${reward} 🪙.`;
+  finalBoard.innerHTML = boardHtml(alive);
+  finalBoard.classList.remove('hidden');
+  document.getElementById('startBtn').textContent = levelUp ? 'Next level' : 'Try again';
+  pauseBtn.classList.add('hidden');
+  showTab('play');
+  overlay.classList.remove('hidden');
   // Update level info now that campaignLevel may have advanced
   updateLevelInfo();
 }

@@ -14,7 +14,7 @@
 //      sky, fog, hemi, sunColor – atmosphere (fog: [near, far],
 //                         hemi: [skyColor, groundColor, intensity])
 //      soil             – [rimColor, deepColor] for the pit walls
-//      progressLabel    – HUD text, e.g. 'Desert devoured'
+//      progressLabel    – results-screen text, e.g. 'Desert devoured'
 //      generate()       – called at the start of every match: roll the random
 //                         layout, then set this.world (half-width of the map),
 //                         this.playerSpawn ([x,z]), and this.botSpawns
@@ -552,7 +552,6 @@ registerLevel({
   skirtColor: 0x5a4a3a,
   progressLabel: 'City devoured',
   startR: 8,
-  targetPct: 100,
   // world, playerSpawn, and botSpawns are rolled by generate() every match.
   generate,
   createGroundTexture: cityGroundTexture,

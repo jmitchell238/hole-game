@@ -128,6 +128,7 @@ function populate(addProp) {
 registerLevel({
   id: 'city-test',
   name: 'City Test',
+  debugOnly: true,
   sky: 0xa8d8f0,
   fog: [800, 2200],
   hemi: [0xcfe8ff, 0x7a9a6a, 0.9],

@@ -345,6 +345,7 @@ function populate(addProp) {
 registerLevel({
   id: 'sizelab',
   name: 'Size Lab',
+  debugOnly: true,
   sky: 0xcccccc,
   fog: false,
   hemi: [0xeeeeee, 0xaaaaaa, 0.8],

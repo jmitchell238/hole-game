@@ -149,7 +149,7 @@ function maxHoleRadius() {
 }
 
 function grow(h, addArea) {
-  h.trueR = growRadius(h.trueR, addArea, battleMode);
+  h.trueR = growRadius(h.trueR, addArea);
   const cap = maxHoleRadius();
   if (h.trueR > cap) h.trueR = cap;
 }
@@ -210,7 +210,7 @@ function moveHole(h, dt) {
   // next tier the moment trueR crosses its threshold (no gradual glide).
   const tierTarget = tierRadiusFor(h.trueR, cap);
   h.r = tierTarget;
-  const speed = 58 + sizeLevel(h.trueR) * 1.75;
+  const speed = (58 + sizeLevel(h.trueR) * 1.75) * (h.skill ? h.skill.speedMul : 1);
   const d = dist(h.x, h.z, h.tx, h.tz);
   if (d > 1) {
     const step = Math.min(speed * dt, d);

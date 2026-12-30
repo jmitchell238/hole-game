@@ -18,7 +18,7 @@ Turning on debug mode in Settings shows a level picker on the Play tab and an FP
 2. Change the generator, ground texture, colors and props. The checklist is in the comment at the top of `city.js`.
 3. Add a `<script>` tag for it in `index.html` and add it to `ASSETS` in `sw.js`.
 
-The new level is added to the random rotation and the debug level picker automatically.
+The new level is added to the random rotation and the debug level picker automatically (`debugOnly: true` keeps it out of the rotation).
 
 ## Tests
 

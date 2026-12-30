@@ -10,7 +10,7 @@ const fmt = t => Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 let lastLevel = 1;
 
 function boardHtml(list) {
-  return [...list].sort((a,b)=>b.r-a.r).map((h,i) =>
+  return rankHoles(list).map((h,i) =>
     `<div class="row ${h.isPlayer?'me':''}"><span>
        <span class="rank">${i+1}</span>${h.name}</span>
      <span>Lv${sizeLevel(h.trueR)} · ${Math.round(h.r)}</span></div>`).join('');
@@ -22,7 +22,6 @@ const _hud = {
   sizeInfo: document.getElementById('sizeInfo'),
   progressWrap: document.getElementById('progressWrap'),
   progressFill: document.getElementById('progressFill'),
-  progressGoal: document.getElementById('progressGoal'),
   progressPct: document.getElementById('progressPct'),
   rows: document.getElementById('rows'),
   levelUp: document.getElementById('levelUp'),
@@ -52,42 +51,27 @@ function updateHud(force) {
     lastLevel = lv;
   }
 
-  if (!levelTotal) return;
-  if (!battleMode) {
-    const soloPct = Math.round(levelTotalArea > 0 ? (devouredArea / levelTotalArea) * 100 : 0);
-    // Only update DOM when rounded percentage changed
-    if (soloPct !== _hudLastPct) {
-      const wasFirst = _hudLastPct === -1;
-      _hudLastPct = soloPct;
-      if (_hud.progressFill) {
-        _hud.progressFill.style.width = soloPct + '%';
-        _hud.progressFill.classList.toggle('done', soloPct >= targetPct);
-        // Add animation class after width is set (not on first update to avoid virtual-time issues)
-        if (!wasFirst) _hud.progressFill.classList.add('animate');
-        else setTimeout(() => _hud.progressFill.classList.add('animate'), 0);
-      }
-      if (_hud.progressGoal) _hud.progressGoal.style.left = Math.round(targetPct) + '%';
-      if (_hud.progressPct) _hud.progressPct.textContent = soloPct + '%';
+  // Bar fills towards the next size; a small map's size cap also counts as max
+  const atMax = sizeProgress(player.trueR) >= 1 || player.trueR >= maxHoleRadius();
+  const pct = atMax ? 100 : Math.floor(sizeProgress(player.trueR) * 100);
+  // Only update DOM when the percentage or label changed
+  const label = atMax ? 'Max size' : 'Next size';
+  if (pct !== _hudLastPct || (_hud.progressPct && _hud.progressPct.textContent !== label)) {
+    if (_hud.progressFill) {
+      // No animation when the bar restarts at a new size
+      _hud.progressFill.classList.toggle('animate', pct > _hudLastPct && _hudLastPct >= 0);
+      _hud.progressFill.style.width = pct + '%';
+      _hud.progressFill.classList.toggle('done', atMax);
     }
-  } else {
-    const pct = Math.round((1 - objects.length / levelTotal) * 100);
-    // Only update DOM when rounded percentage changed
-    if (pct !== _hudLastPct) {
-      _hudLastPct = pct;
-      if (_hud.progressFill) {
-        _hud.progressFill.style.width = pct + '%';
-        _hud.progressFill.classList.remove('done');
-        _hud.progressFill.classList.add('animate');
-      }
-      if (_hud.progressGoal) _hud.progressGoal.style.display = 'none';
-      if (_hud.progressPct) _hud.progressPct.textContent = pct + '%';
-    }
-    // Leaderboard HTML only when the ranking text actually changes
-    const html = boardHtml(holes);
-    if (html !== _hudLastBoard) {
-      _hudLastBoard = html;
-      if (_hud.rows) _hud.rows.innerHTML = html;
-    }
+    if (_hud.progressPct) _hud.progressPct.textContent = label;
+    _hudLastPct = pct;
+  }
+
+  // Leaderboard HTML only when the ranking text actually changes
+  const html = boardHtml(holes);
+  if (html !== _hudLastBoard) {
+    _hudLastBoard = html;
+    if (_hud.rows) _hud.rows.innerHTML = html;
   }
 }
 
@@ -121,17 +105,11 @@ function updatePlayTab() {
   TAB_BTNS.play.append(SAVE.debug && selectedLevelId ? LEVELS[selectedLevelId].name : 'Play');
 }
 
-// Show current campaign level and whether it's a battle
+// Show the current campaign level and what it takes to move up
 function updateLevelInfo() {
   const levelInfoEl = document.getElementById('levelInfo');
   if (!levelInfoEl) return;
-  if (isBattleLevel(SAVE.campaignLevel)) {
-    levelInfoEl.textContent = `Level ${SAVE.campaignLevel} · ⚔️ Bot Battle!`;
-    levelInfoEl.style.color = '#58d68d';
-  } else {
-    levelInfoEl.textContent = `Level ${SAVE.campaignLevel}`;
-    levelInfoEl.style.color = '';
-  }
+  levelInfoEl.textContent = `Level ${SAVE.campaignLevel} · Finish top 3 to move up`;
 }
 
 function updateGold() {

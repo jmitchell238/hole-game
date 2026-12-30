@@ -98,8 +98,7 @@
     metric('init_' + levelId + '_ms', initMs, BUDGETS['init_' + levelId + '_ms'], 'max');
     metric('props_total_' + levelId, objects.length, null);
 
-    // Force solo (no bots) for stable bench
-    battleMode = false;
+    // Remove the bots for a stable bench
     while (holes.length > 1) {
       const h = holes.pop();
       if (h !== player) removeHole(h);

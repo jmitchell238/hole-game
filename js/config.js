@@ -7,7 +7,7 @@
 //   patch — bugfixes, perf, polish
 // Keep CACHE in sw.js in sync: 'voidrush-' + GAME_VERSION
 // Old monochrome labels (v27…v32) map here as 2.MINOR.PATCH (this gen is major 2).
-const GAME_VERSION = '2.43.019';
+const GAME_VERSION = '2.44.000';
 const GAME_VERSION_LABEL = 'v' + GAME_VERSION;
 const GRAVITY = 110;              // fall acceleration into the hole
 const HOLE_DEPTH = 150;           // how deep the visible pit goes
@@ -105,10 +105,6 @@ function registerLevel(level) { LEVELS[level.id] = level; }
 let objects = [], holes = [], player = null;
 let currentLevel = null;
 let timeLeft = 0, levelTotal = 0;
-let matchTime = 0;                // total match duration (set for smoke tests; calculated as MATCH_TIME in normal play)
+let matchTime = 0;                // total match duration, for the grace period
 let running = false, paused = false, last = 0;
 let dragging = false;
-let battleMode = false;           // true if this is a bot battle level
-let targetPct = 50;               // solo win condition: % of props to devour
-let soloWon = false;              // tracks if solo level was won (devoured target %)
-let levelTotalArea = 0, devouredArea = 0, winDelay = 0;

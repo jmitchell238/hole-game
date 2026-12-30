@@ -18,12 +18,12 @@ Uses Node's native `test`/`describe`/`assert` (no npm dependencies). Exit code 0
 
 ### Coverage
 
-- **core.test.js**: sizeLevel, growRadius, canEatR, maxHoleRadiusFor, soloTargetPct, soloReward, battleReward, isBattleLevel, mulberry32, rand, pick, checkinToday, exported constants
+- **core.test.js**: sizeLevel, growRadius, canEatR, maxHoleRadiusFor, battleReward, match rules (playable levels, bot skill, ranking, level advance, size progress), mulberry32, rand, pick, checkinToday, exported constants
 - **consistency.test.js**: index.html <script> paths exist; sw.js CACHE matches GAME_VERSION; ASSETS entries exist; level files have registerLevel + required keys; tests/perf/budgets.json matches perf-suite.js (ignoring _* metadata keys)
 
 ## Smoke / integration (`tests/integration`)
 
-Per-level integration smoke tests: every level boots, props get eaten, solo-win and battle-elimination paths fire, zero console errors.
+Per-level integration smoke tests: every level boots, props get eaten, race rules and battle-elimination paths work, zero console errors.
 
 ### Run
 
@@ -31,10 +31,10 @@ From the repo root (Git Bash or WSL):
 
 ```bash
 bash tests/integration/run-smoke.sh                    # everything, in three parallel groups
-bash tests/integration/run-smoke.sh city solo_win      # only these
+bash tests/integration/run-smoke.sh city race_rules      # only these
 ```
 
-Names are level ids or `solo_win`, `battle_elimination`, `stacked_building`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
+Names are level ids or `race_rules`, `battle_elimination`, `stacked_building`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
 
 Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma list>`) in a desktop browser and read the on-page log / console.
 
@@ -42,8 +42,7 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 
 - `SMOKE <levelId> boot props=<N>` — level booted with N props
 - `SMOKE <levelId> eaten=<N> grewTo=<R>` — ate N props, grew to radius R
-- `SMOKE solo_win soloWon=true` — solo win path triggered
-- `SMOKE solo_win match_ended` — endMatch completed
+- `SMOKE race_rules <check> <detail>` — field size and clock, and the result of each finishing position
 - `SMOKE battle_elimination bot_eaten holes_eliminated=<N>` — battle elimination path triggered
 - `SMOKE RESULT pass|fail` — suite summary
 
@@ -51,8 +50,8 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 
 - **Boot**: all 6 levels (city, city-test, desert, island, medieval, winter) initialize without error
 - **Eating**: ground-level props are consumed, hole radius grows
-- **Solo win**: city level solo path triggers at devour threshold, endMatch completes
-- **Battle elimination**: city level battle mode spawns 5 bots, player can eat a bot when sufficiently larger, hole-vs-hole elimination removes the bot
+- **Race rules**: six holes and a 150s clock; the biggest finisher moves up a level, the smallest and a swallowed player do not
+- **Battle elimination**: city level spawns 5 bots, player can eat a bot when sufficiently larger, hole-vs-hole elimination removes the bot
 
 ## Perf / integration (`tests/perf`)
 

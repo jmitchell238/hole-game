@@ -7,18 +7,16 @@ const SIZE_TIERS = [8, 9, 11, 12, 14, 16, 18, 21, 24, 28, 32, 37, 42, 48, 55, 63
 const GROW = 0.40;
 const GROW_FALLOFF = 30;
 const EAT_RATIO = 1.0;            // must be 1.0x an object's footprint to eat it
-const BATTLE_EVERY = 5;           // battle occurs every 5th level
 const MATCH_TIME = 150;
 const PVP_GRACE = 15;             // grace period: no hole-vs-hole eating for first 15 seconds
+const BOT_COUNT = 5;
 
 // ---- Pure math helpers -------------------------------------------------------
 const clamp = (v,a,b) => v<a?a:v>b?b:v;
 const dist = (ax,az,bx,bz) => Math.hypot(ax-bx, az-bz);
 const areaOf = r => Math.PI*r*r;
 
-// ---- Level tiers and battle detection ----------------------------------------
-function isBattleLevel(n) { return n % BATTLE_EVERY === 0; }
-
+// ---- Level tiers -------------------------------------------------------------
 function sizeLevel(r) {
   let lv = 1;
   for (let i = 1; i < SIZE_TIERS.length; i++)
@@ -28,9 +26,9 @@ function sizeLevel(r) {
 
 // ---- Pure game formulas ------------------------------------------------------
 /** Grow radius by absorbing addArea. Applied before cap in the caller. */
-function growRadius(r, addArea, battleMode) {
+function growRadius(r, addArea) {
   addArea *= GROW * GROW_FALLOFF / (GROW_FALLOFF + r);
-  if (battleMode) addArea *= Math.max(0.25, 1 - r / 240);
+  addArea *= Math.max(0.25, 1 - r / 240);
   return Math.sqrt((areaOf(r) + addArea) / Math.PI);
 }
 
@@ -50,16 +48,7 @@ function tierRadiusFor(trueR, cap) {
 /** Check if one hole can eat another. */
 function canEatR(holeR, propR) { return holeR >= propR * EAT_RATIO; }
 
-/** Solo level target devour percentage, scaled by campaign level. */
-function soloTargetPct(campaignLevel) { return Math.min(50 + 3*(campaignLevel-1), 90); }
-
-/** Reward gold for a solo level win. */
-function soloReward(won, playerR) {
-  if (won) return Math.max(5, Math.round(playerR/2)) + 20;
-  else return Math.max(3, Math.round(playerR/4));
-}
-
-/** Reward gold for a battle level. */
+/** Reward gold for a match. */
 function battleReward(eaten, playerR, rank) {
   if (eaten) return Math.max(3, Math.round(playerR/4));
   else return Math.max(5, Math.round(playerR/2)) +
@@ -69,6 +58,38 @@ function battleReward(eaten, playerR, rank) {
 /** Check-in date string: YYYY-M-D (not zero-padded). */
 function checkinToday(dateObj) {
   return dateObj.getFullYear() + '-' + (dateObj.getMonth()+1) + '-' + dateObj.getDate();
+}
+
+// ---- Match rules -------------------------------------------------------------
+/** Ids of the levels a normal match may pick. */
+function playableLevelIds(levels) {
+  return Object.keys(levels).filter(id => !levels[id].debugOnly);
+}
+
+/** Bot skill for a campaign level: ramps from level 1 to 15, then holds. */
+function botSkill(level) {
+  const t = clamp(((level || 1) - 1) / 14, 0, 1);
+  const mix = (a, b) => a * (1 - t) + b * t;
+  return {
+    speedMul: mix(0.78, 1),          // never above the player's speed
+    retargetMin: mix(0.9, 0.3),
+    retargetMax: mix(1.5, 0.6),
+    huntRatio: mix(2.4, 1.75),       // how much bigger before it chases a hole
+  };
+}
+
+/** Top three move up a level; a swallowed player never does. */
+function advancesLevel(rank, eaten) { return !eaten && rank >= 1 && rank <= 3; }
+
+/** Holes ordered biggest first by true size (not the stepped tier radius). */
+function rankHoles(holes) { return [...holes].sort((a, b) => b.trueR - a.trueR); }
+
+/** 0..1 towards the next size tier; 1 at the top tier. */
+function sizeProgress(trueR) {
+  const lv = sizeLevel(trueR);
+  if (lv >= SIZE_TIERS.length) return 1;
+  const from = SIZE_TIERS[lv - 1];
+  return clamp((trueR - from) / (SIZE_TIERS[lv] - from), 0, 1);
 }
 
 // ---- Seeded RNG and rand/pick wiring -----------------------------------------
@@ -192,9 +213,10 @@ function makeGrid(cellSize) {
 // ---- Node.js export guard ---------------------------------------------------
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    SIZE_TIERS, GROW, GROW_FALLOFF, EAT_RATIO, BATTLE_EVERY, MATCH_TIME, PVP_GRACE,
-    clamp, dist, areaOf, isBattleLevel, sizeLevel,
-    growRadius, maxHoleRadiusFor, tierRadiusFor, canEatR, soloTargetPct, soloReward, battleReward, checkinToday,
+    SIZE_TIERS, GROW, GROW_FALLOFF, EAT_RATIO, MATCH_TIME, PVP_GRACE, BOT_COUNT,
+    clamp, dist, areaOf, sizeLevel,
+    growRadius, maxHoleRadiusFor, tierRadiusFor, canEatR, battleReward, checkinToday,
+    playableLevelIds, botSkill, advancesLevel, rankHoles, sizeProgress,
     mulberry32, setRandSource, currentRandSource, rand, pick,
     makeGrid
   };

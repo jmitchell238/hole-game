@@ -27,30 +27,30 @@ describe('sizeLevel(r)', () => {
   });
 });
 
-describe('growRadius(r, addArea, battleMode)', () => {
+describe('growRadius(r, addArea)', () => {
   test('no area added → r unchanged', () => {
-    assert.strictEqual(core.growRadius(12, 0, false), 12);
-    assert.strictEqual(core.growRadius(50, 0, true), 50);
+    assert.strictEqual(core.growRadius(12, 0), 12);
+    assert.strictEqual(core.growRadius(50, 0), 50);
   });
 
   test('monotonic increase with added area', () => {
-    const r1 = core.growRadius(12, 50, false);
+    const r1 = core.growRadius(12, 50);
     assert(r1 > 12, 'should grow');
-    const r2 = core.growRadius(12, 100, false);
+    const r2 = core.growRadius(12, 100);
     assert(r2 > r1, 'more area → larger radius');
   });
 
   test('diminishing returns at large radius', () => {
     // Same addArea at r=12 vs r=80 produces less growth at r=80
-    const growth12 = core.growRadius(12, 50, false) - 12;
-    const growth80 = core.growRadius(80, 50, false) - 80;
+    const growth12 = core.growRadius(12, 50) - 12;
+    const growth80 = core.growRadius(80, 50) - 80;
     assert(growth80 < growth12, 'diminishing returns at large r');
   });
 
-  test('battle mode damping reduces growth at large r', () => {
-    const normalGrowth = core.growRadius(150, 100, false);
-    const battleGrowth = core.growRadius(150, 100, true);
-    assert(battleGrowth < normalGrowth, 'battle mode reduces growth at large r');
+  test('always damps growth at large r', () => {
+    const area = 100 * core.GROW * core.GROW_FALLOFF / (core.GROW_FALLOFF + 150);
+    const damped = Math.sqrt((core.areaOf(150) + area * (1 - 150 / 240)) / Math.PI);
+    assert.strictEqual(core.growRadius(150, 100), damped);
   });
 });
 
@@ -142,38 +142,32 @@ describe('tierRadiusFor(trueR, cap)', () => {
   });
 });
 
-describe('soloTargetPct(campaignLevel)', () => {
-  test('level 1 → 50%', () => {
-    assert.strictEqual(core.soloTargetPct(1), 50);
+describe('match rules', () => {
+  test('debug-only levels are not playable', () => {
+    assert.deepStrictEqual(core.playableLevelIds({ a: {}, b: { debugOnly: true }, c: {} }), ['a', 'c']);
   });
-
-  test('level 14 → 89%', () => {
-    // min(50 + 3*(14-1), 90) = min(50 + 39, 90) = min(89, 90) = 89
-    assert.strictEqual(core.soloTargetPct(14), 89);
+  test('bots ramp from level 1 to 15 then hold', () => {
+    const a = core.botSkill(1), z = core.botSkill(15);
+    assert.deepStrictEqual(a, { speedMul: 0.78, retargetMin: 0.9, retargetMax: 1.5, huntRatio: 2.4 });
+    assert.deepStrictEqual(z, { speedMul: 1, retargetMin: 0.3, retargetMax: 0.6, huntRatio: 1.75 });
+    assert.deepStrictEqual(core.botSkill(47), z);
+    assert.deepStrictEqual(core.botSkill(0), a);
+    assert(core.botSkill(8).speedMul > a.speedMul && core.botSkill(8).speedMul < 1);
   });
-
-  test('level 20 → 90% (capped)', () => {
-    // min(50 + 3*(20-1), 90) = min(50 + 57, 90) = min(107, 90) = 90
-    assert.strictEqual(core.soloTargetPct(20), 90);
+  test('top three advance, swallowed never does', () => {
+    assert.deepStrictEqual([1, 2, 3, 4, 6].map(r => core.advancesLevel(r, false)), [true, true, true, false, false]);
+    assert.strictEqual(core.advancesLevel(0, true), false);
   });
-
-  test('formula: min(50 + 3*(lv-1), 90)', () => {
-    for (let lv = 1; lv <= 20; lv++) {
-      const expected = Math.min(50 + 3 * (lv - 1), 90);
-      assert.strictEqual(core.soloTargetPct(lv), expected);
-    }
+  test('ranking uses true size, not tier', () => {
+    const a = { r: 12, trueR: 12.1 }, b = { r: 12, trueR: 13.9 };
+    const list = [a, b];
+    assert.deepStrictEqual(core.rankHoles(list), [b, a]);
+    assert.deepStrictEqual(list, [a, b]);
   });
-});
-
-describe('soloReward(won, playerR)', () => {
-  test('won: Math.max(5, round(playerR/2)) + 20', () => {
-    assert.strictEqual(core.soloReward(true, 12), 26);  // max(5, 6) + 20 = 26
-    assert.strictEqual(core.soloReward(true, 100), 70); // max(5, 50) + 20 = 70
-  });
-
-  test('lost: Math.max(3, round(playerR/4))', () => {
-    assert.strictEqual(core.soloReward(false, 12), 3);  // max(3, 3) = 3
-    assert.strictEqual(core.soloReward(false, 100), 25); // max(3, 25) = 25
+  test('size progress', () => {
+    assert.strictEqual(core.sizeProgress(8), 0);
+    assert.strictEqual(core.sizeProgress(8.5), 0.5);
+    assert.strictEqual(core.sizeProgress(110), 1);
   });
 });
 
@@ -189,20 +183,6 @@ describe('battleReward(eaten, playerR, rank)', () => {
     assert.strictEqual(core.battleReward(false, 12, 2), 21); // 6 + 15 = 21
     assert.strictEqual(core.battleReward(false, 12, 3), 16); // 6 + 10 = 16
     assert.strictEqual(core.battleReward(false, 12, 4), 6);  // 6 + 0 = 6
-  });
-});
-
-describe('isBattleLevel(n)', () => {
-  test('BATTLE_EVERY = 5; true for n % 5 === 0', () => {
-    assert.strictEqual(core.isBattleLevel(5), true);
-    assert.strictEqual(core.isBattleLevel(10), true);
-    assert.strictEqual(core.isBattleLevel(15), true);
-  });
-
-  test('false otherwise', () => {
-    assert.strictEqual(core.isBattleLevel(1), false);
-    assert.strictEqual(core.isBattleLevel(4), false);
-    assert.strictEqual(core.isBattleLevel(6), false);
   });
 });
 
@@ -317,8 +297,8 @@ describe('Constants exported', () => {
     assert.strictEqual(core.EAT_RATIO, 1.0);
   });
 
-  test('BATTLE_EVERY', () => {
-    assert.strictEqual(core.BATTLE_EVERY, 5);
+  test('BOT_COUNT', () => {
+    assert.strictEqual(core.BOT_COUNT, 5);
   });
 
   test('MATCH_TIME and PVP_GRACE', () => {

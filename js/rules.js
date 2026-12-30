@@ -27,10 +27,10 @@ function botThink(bot) {
     if (dd < bd) { bd = dd; best = ob; }
   }
   if (best) { bot.tx = best.x; bot.tz = best.z; return; }
-  // Hunt smaller holes only if 1.9x bigger AND within 250 units
+  // Hunt smaller holes only if clearly bigger (by skill) AND within 250 units
   let prey = null, pd = 250;
   for (const o of holes) {
-    if (o!==bot && bot.r >= 1.9 * o.r) {
+    if (o!==bot && bot.r >= bot.skill.huntRatio * o.r) {
       const dd = dist(bot.x,bot.z,o.x,o.z);
       if (dd < pd) { pd = dd; prey = o; }
     }
@@ -68,7 +68,8 @@ function update(dt) {
       // Bots re-plan less often on tablets (AI is O(objects))
       if (h.retarget <= 0) {
         botThink(h);
-        h.retarget = GFX.mobile ? rand(0.55, 1.1) : rand(0.3, 0.8);
+        const wait = rand(h.skill.retargetMin, h.skill.retargetMax);
+        h.retarget = GFX.mobile ? Math.max(0.55, wait) : wait;
       }
     }
     moveHole(h, dt);
@@ -124,7 +125,6 @@ function update(dt) {
       // Growth counts once it's fully below the surface…
       if (!ob.swallowed && ob.mesh.position.y < -(ob.h + 3)) {
         grow(h, areaOf(ob.r)); ob.swallowed = true;
-        devouredArea += areaOf(ob.r);
         // Spawn popup for player only
         if (h.isPlayer) {
           const pts = Math.max(1, Math.round(ob.r));
@@ -250,47 +250,28 @@ function update(dt) {
   }
   if (needsCompact) objects = objects.filter(o => !o.dead);
 
-  // Solo mode: skip hole-vs-hole eating, check for devour target
-  if (!battleMode) {
-    const devourPct = levelTotalArea > 0 ? (devouredArea / levelTotalArea) * 100 : 0;
-    if (!soloWon && devourPct >= targetPct) {
-      soloWon = true; winDelay = 2.5;
-      const flash = document.getElementById('levelUp');
-      if (flash) {
-        flash.textContent = 'LEVEL CLEARED! 🎉';
-        flash.classList.remove('hidden');
-        flash.style.animation = 'none';
-        void flash.offsetWidth;
-        flash.style.animation = 'levelUpPop 2.5s ease-out forwards';
+  // Holes eat smaller holes — eliminated for good.
+  // Grace period: no hole-vs-hole eating during first 15 seconds of match
+  const elapsedTime = (matchTime || MATCH_TIME) - timeLeft;
+  const inGrace = elapsedTime < PVP_GRACE;
+  for (const a of holes) {
+    if (a.eaten) continue;  // eaten hole doesn't eat in its death frame
+    for (const b of holes) {
+      if (a === b || b.eaten) continue;
+      if (!inGrace && a.r >= 1.75 * b.r && dist(a.x, a.z, b.x, b.z) < a.r) {
+        grow(a, areaOf(b.r));
+        b.eaten = true;
       }
     }
-    if (soloWon) {
-      winDelay -= dt;
-      if (winDelay <= 0) { endMatch(); return; }
-    }
-  } else {
-    // Battle mode: Holes eat smaller holes — eliminated for good.
-    // Grace period: no hole-vs-hole eating during first 15 seconds of match
-    const elapsedTime = (matchTime || MATCH_TIME) - timeLeft;
-    const inGrace = elapsedTime < PVP_GRACE;
-    for (const a of holes) {
-      if (a.eaten) continue;  // eaten hole doesn't eat in its death frame
-      for (const b of holes) {
-        if (a === b || b.eaten) continue;
-        if (!inGrace && a.r >= 1.75 * b.r && dist(a.x, a.z, b.x, b.z) < a.r) {
-          grow(a, areaOf(b.r));
-          b.eaten = true;
-        }
-      }
-    }
-    const eaten = holes.filter(h => h.eaten);
-    if (eaten.length) {
-      for (const h of eaten) removeHole(h);
-      holes = holes.filter(h => !h.eaten);
-      refreshGround(true);   // hole removed → force new cutouts
-      if (player.eaten) { endMatch(); return; }
-    }
-
-    if (objects.length === 0 || holes.length === 1) endMatch();
   }
+  const eaten = holes.filter(h => h.eaten);
+  if (eaten.length) {
+    for (const h of eaten) removeHole(h);
+    holes = holes.filter(h => !h.eaten);
+    refreshGround(true);   // hole removed → force new cutouts
+    if (player.eaten) { endMatch(); return; }
+  }
+
+  // Labs have no rivals and never end on their own
+  if (!currentLevel.noEat && (objects.length === 0 || holes.length === 1)) endMatch();
 }
