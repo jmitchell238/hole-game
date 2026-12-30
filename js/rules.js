@@ -163,6 +163,10 @@ function update(dt) {
     if (ob.baseY > 0.5) continue;
 
     // Query grid for each hole's reach and test eat conditions
+    let maxTeeterStrength = 0;
+    let teeterTargetHX = 0, teeterTargetHZ = 0;
+    const isNonStack = !ob.stackId;
+
     for (const h of holes) {
       // Use grid query if available, otherwise fallback to checking all objects
       let isNear = false;
@@ -175,23 +179,72 @@ function update(dt) {
         isNear = Math.abs(ob.x - h.x) <= maxReach && Math.abs(ob.z - h.z) <= maxReach;
       }
 
-      if (!currentLevel.noEat && isNear && canEat(h, ob.r) &&
-          dist(h.x, h.z, ob.x, ob.z) + ob.r <= h.r) {  // fully inside the mouth
-        ob.falling = true; ob.hole = h; ob.vy = 0;
-        gridRemove(ob);  // remove from grid when falling starts
-        if (typeof thawProp === 'function') thawProp(ob.mesh);
-        // When a slice starts falling, drop other slices in the same stack
-        if (ob.stackId && STACK_MAP.has(ob.stackId)) {
-          const stackSlices = STACK_MAP.get(ob.stackId);
-          for (const o of stackSlices) {
-            if (!o.dead && !o.falling) {  // skip dead objects lazily
-              o.targetY = (o.targetY !== undefined ? o.targetY : o.baseY) - ob.h;
-              o.settling = true;
-              if (typeof thawProp === 'function') thawProp(o.mesh);
+      const d = dist(h.x, h.z, ob.x, ob.z);
+
+      // Topple: non-stack props trigger fall when center passes rim; stacks use full containment
+      if (!currentLevel.noEat && isNear && canEat(h, ob.r)) {
+        const centerInside = isNonStack ? (d <= h.r) : (d + ob.r <= h.r);
+        if (centerInside) {
+          ob.falling = true; ob.hole = h; ob.vy = 0;
+          gridRemove(ob);  // remove from grid when falling starts
+          if (typeof thawProp === 'function') thawProp(ob.mesh);
+          // When a slice starts falling, drop other slices in the same stack
+          if (ob.stackId && STACK_MAP.has(ob.stackId)) {
+            const stackSlices = STACK_MAP.get(ob.stackId);
+            for (const o of stackSlices) {
+              if (!o.dead && !o.falling) {  // skip dead objects lazily
+                o.targetY = (o.targetY !== undefined ? o.targetY : o.baseY) - ob.h;
+                o.settling = true;
+                if (typeof thawProp === 'function') thawProp(o.mesh);
+              }
             }
           }
+          break;
         }
-        break;
+      }
+
+      // Teeter: non-stack, non-falling props that overlap the rim tip toward the hole
+      if (isNonStack && !ob.falling && !currentLevel.noEat && isNear && canEat(h, ob.r) &&
+          d > h.r && d < h.r + ob.r) {
+        // Overhang amount: 0 at first touch (d=h.r+ob.r), ~1 as center approaches rim (d->h.r)
+        const t = clamp((h.r + ob.r - d) / ob.r, 0, 1);
+        if (t > maxTeeterStrength) {
+          maxTeeterStrength = t;
+          teeterTargetHX = h.x;
+          teeterTargetHZ = h.z;
+        }
+      }
+    }
+
+    // Apply teeter easing and rotation for non-stack, non-falling props
+    if (isNonStack && !ob.falling) {
+      ob._teeterTarget = maxTeeterStrength;
+      ob._teeterHX = teeterTargetHX;
+      ob._teeterHZ = teeterTargetHZ;
+
+      if (!ob._teeter) ob._teeter = 0;
+      ob._teeter += (ob._teeterTarget - ob._teeter) * Math.min(1, dt * 8);
+
+      if (ob._teeter > 0.003) {
+        if (typeof thawProp === 'function') thawProp(ob.mesh);
+        const dx = ob._teeterHX - ob.x;
+        const dz = ob._teeterHZ - ob.z;
+        const len = Math.hypot(dx, dz);
+        if (len > 0.001) {
+          const dxNorm = dx / len;
+          const dzNorm = dz / len;
+          const ang = ob._teeter * 0.55;
+          ob.mesh.rotation.x = dzNorm * ang;
+          ob.mesh.rotation.z = -dxNorm * ang;
+        }
+        ob.mesh.updateMatrix();
+        ob._teetering = true;
+      } else if (ob._teetering) {
+        ob.mesh.rotation.x = 0;
+        ob.mesh.rotation.z = 0;
+        ob.mesh.updateMatrix();
+        ob.mesh.matrixAutoUpdate = false;
+        ob._teetering = false;
       }
     }
   }
