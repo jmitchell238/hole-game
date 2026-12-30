@@ -1,7 +1,7 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, race rules, battle-elimination, zero console errors.
 // ?only=<comma list> of level ids and/or race_rules, eat_cost, motion, pit,
-// battle_elimination, stacked_building runs just those; without it everything runs.
+// topple, battle_elimination, stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
 
@@ -706,8 +706,9 @@
       ob = item(-100, -60);
       place(player, -100, -60, r);
       run(20);
-      check('no_tumble', ob.falling && ob.mesh.rotation.x === 0 && ob.mesh.rotation.z === 0,
-        'x=' + ob.mesh.rotation.x.toFixed(3) + ' z=' + ob.mesh.rotation.z.toFixed(3));
+      l = lean(ob);
+      check('modest_drop', ob.falling && l.angle > 0.05 && l.angle < 0.6,
+        'angle=' + l.angle.toFixed(3) + ' yaw=' + ob.mesh.rotation.y);
       running = false;
     } catch (e) {
       log('SMOKE FAIL pit exception=' + (e.message || e));
@@ -715,6 +716,202 @@
       fails++;
     } finally {
       drop();
+      SAVE.color = oldColor;
+      SAVE.design = oldDesign;
+    }
+  }
+
+  // Items lean on the rim, topple over it and drop in, without ever jumping
+  // sideways (city, bare of props)
+  function testTopple() {
+    const check = (name, ok, detail) => {
+      log('SMOKE topple ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL topple ' + name); fails++; }
+    };
+    const f = n => (n === undefined ? 'none' : n.toFixed(3));
+    const up = new THREE.Vector3(), edge = new THREE.Vector3();
+
+    // One item at the origin, the player just short of touching it from -x
+    const setup = (name, radius) => {
+      init(LEVELS.city);
+      for (const o of objects) destroyProp(o);
+      objects = [];
+      for (const h of holes) if (!h.isPlayer) removeHole(h);
+      holes = [player];
+      const far = makeHole(300, 300, 'Far', false);   // a lone hole ends the match
+      far.skill = botSkill(1); far.retarget = 1e9; far.tx = null;
+      holes.push(far);
+      addProp(name, 0, 0, 2.5);
+      rebuildSpatialIndex();
+      const ob = objects[0];
+      player.trueR = radius;
+      player.r = tierSize(player);
+      player.x = -(player.r + ob.r + 5); player.z = 0;
+      player.tx = player.x; player.tz = 0; player.vx = player.vz = 0;
+      running = true;
+      timeLeft = MATCH_TIME;
+      return ob;
+    };
+    const drive = dir => { player.tx = dir === 0 ? null : player.x + dir * 300; player.tz = dir === 0 ? null : 0; };
+
+    // How far the base plane's ground line is from the rim, on the hole's side
+    const rimGap = ob => {
+      const p = ob.mesh.position;
+      const dx = player.x - p.x, dz = player.z - p.z;
+      up.set(0, 1, 0).applyQuaternion(ob.mesh.quaternion);
+      edge.set(dx, 0, dz).normalize();
+      edge.addScaledVector(up, -edge.dot(up)).normalize();
+      if (Math.abs(edge.y) < 0.05) return 0;          // flat: all of it is at ground level
+      edge.multiplyScalar(-p.y / edge.y).add(p);
+      const past = Math.hypot(edge.x - p.x, edge.z - p.z) - ob.r;
+      return Math.max(Math.abs(Math.hypot(edge.x - player.x, edge.z - player.z) - player.r), past);
+    };
+
+    // Run frames, letting `steer` drive the hole, and record what the item does
+    const record = (ob, fps, seconds, steer) => {
+      const dt = 1 / fps;
+      const m = { speed: 0, angleStep: 0, back: 0, release: undefined, gap: 0, start: undefined,
+        swallowed: undefined, swallowAngle: undefined, maxAngle: 0, angle: 0 };
+      let px = ob.mesh.position.x, pz = ob.mesh.position.z, pa = 0, committed = false;
+      for (let i = 0; i < seconds * fps; i++) {
+        steer(i * dt, ob, m);
+        update(dt);
+        const t = (i + 1) * dt;
+        if (ob.falling && m.start === undefined) m.start = t;
+        if (ob.swallowed && m.swallowed === undefined) m.swallowed = t - m.start;
+        if (ob.dead || !ob.mesh) break;
+        const p = ob.mesh.position;
+        const limit = Math.hypot(player.vx, player.vz) + 60;
+        m.speed = Math.max(m.speed, Math.hypot(p.x - px, p.z - pz) / dt - limit);
+        px = p.x; pz = p.z;
+        up.set(0, 1, 0).applyQuaternion(ob.mesh.quaternion);
+        const a = Math.acos(clamp(up.y, -1, 1));
+        m.angle = a;
+        if (ob.swallowed && m.swallowAngle === undefined) m.swallowAngle = a;
+        m.angleStep = Math.max(m.angleStep, Math.abs(a - pa) / (dt * 60));
+        if (committed) m.back = Math.max(m.back, pa - a);
+        if (ob.falling && a >= 0.5) committed = true;
+        if (ob.free && m.release === undefined) m.release = a;
+        if (ob.falling && !ob.free && a > 0.02 && t > m.start) m.gap = Math.max(m.gap, rimGap(ob));
+        m.maxAngle = Math.max(m.maxAngle, a);
+        pa = a;
+      }
+      return m;
+    };
+    const smooth = m => m.speed <= 0.5 && m.angleStep <= 0.15;
+    const show = m => 'over_speed_limit=' + f(m.speed) + ' angle_step=' + f(m.angleStep) +
+      ' angle_back=' + f(m.back) + ' rim_gap=' + f(m.gap) + ' release_angle=' + f(m.release) +
+      ' swallow_s=' + f(m.swallowed) + ' swallow_angle=' + f(m.swallowAngle) +
+      ' max_angle=' + f(m.maxAngle);
+
+    const oldColor = SAVE.color, oldDesign = SAVE.design;
+    const realRender = renderer.render;
+    renderer.render = () => {};
+    try {
+      log('SMOKE section=topple');
+      SAVE.debug = true;
+      SAVE.shadows = false;
+      SAVE.campaignLevel = 1;
+      SAVE.color = 'emerald';
+      SAVE.design = null;
+
+      for (const [name, radius, fastest, slowest] of
+        [['person', 12, 0.15, 0.4], ['car', 24, 0.15, 0.4], ['tree', 24, 0.35, 0.75], ['house', 37, 0.35, 0.75]]) {
+        // Drive up, and stop dead as soon as it goes, with the centre just inside
+        const times = [];
+        for (const fps of [30, 60, 120]) {
+          const ob = setup(name, radius);
+          let angles = [], releasedAt;
+          let stopped = false;
+          const m = record(ob, fps, 3, (t, o, r) => {
+            if (o.falling && !stopped) {
+              stopped = true;
+              player.x = o.x - (player.r - 0.5); player.vx = 0;
+            }
+            drive(stopped ? 0 : 1);
+            if (r.start !== undefined && o.free && releasedAt === undefined) releasedAt = t - r.start;
+            if (fps === 60 && r.start !== undefined && angles.length < 14 && Math.round(t * 60) % 4 === 0) angles.push(f(r.angle));
+          });
+          times.push(m.swallowed);
+          if (fps === 60) log('SMOKE topple ' + name + ' angle_every_4_frames=' + angles.join(','));
+          check(name + '_fps' + fps, smooth(m) && m.back < 0.005 && m.gap <= 1 && m.release >= 1.0 &&
+            releasedAt >= fastest && releasedAt <= slowest && m.swallowed > 0 && m.swallowed <= 1.25,
+            show(m) + ' release_s=' + f(releasedAt));
+        }
+        const spread = Math.max(...times) - Math.min(...times);
+        check(name + '_fps_spread', spread <= 0.1, 'swallow_s=' + times.map(f).join(',') + ' spread=' + f(spread));
+
+        // Drive straight through without stopping
+        let ob = setup(name, radius);
+        let m = record(ob, 60, 3, () => drive(1));
+        check(name + '_drive_through', smooth(m) && m.back < 0.005 && m.swallowed > 0 && m.swallowed <= 1.25 &&
+          m.maxAngle > 0.3 && m.swallowAngle >= 0.9, show(m));
+
+        // Back off at once: it rights itself
+        ob = setup(name, radius);
+        let reversed = false;
+        m = record(ob, 60, 3, (t, o) => {
+          if (o.falling && !reversed) { reversed = true; player.vx = -player.vx; }
+          drive(reversed ? -1 : 1);
+        });
+        check(name + '_reverse_early', reversed && smooth(m) && !ob.dead && !ob.falling && !ob.swallowed &&
+          ob.mesh.rotation.x === 0 && ob.mesh.rotation.z === 0 && ob.mesh.position.x === 0 &&
+          ob.mesh.position.y === 0 && ob.mesh.matrixAutoUpdate === false && objects.includes(ob),
+          show(m) + ' falling=' + ob.falling + ' end_angle=' + f(m.angle));
+
+        // Back off once it is well over: it still goes into that hole
+        ob = setup(name, radius);
+        reversed = false;
+        m = record(ob, 60, 3, (t, o, r) => {
+          if (o.falling && r.angle >= 0.6) reversed = true;
+          drive(reversed ? -1 : o.falling ? 0 : 1);
+        });
+        check(name + '_reverse_late', reversed && smooth(m) && m.back < 0.005 && m.swallowed > 0 &&
+          m.swallowed <= 1.25, show(m));
+      }
+
+      // The hole is removed while an item is going over
+      let ob = setup('house', 37);
+      const spare = makeHole(-300, -300, 'Spare', false);   // two holes must remain
+      spare.skill = botSkill(1); spare.retarget = 1e9; spare.tx = null;
+      holes.push(spare);
+      const owner = player;
+      let m = record(ob, 60, 4, (t, o, r) => {
+        if (!holes.includes(owner)) return;
+        if (o.falling && r.angle >= 0.6) { removeHole(owner); holes = holes.filter(h => h !== owner); }
+        else drive(o.falling ? 0 : 1);
+      });
+      check('hole_removed', !holes.includes(owner) && ob.dead === true && !errorLog.length,
+        'dead=' + ob.dead + ' ' + show(m));
+
+      // A big hole already all round a small item: it drops, tilting a little
+      for (const name of ['person', 'car']) {
+        ob = setup(name, 37);
+        player.x = -12; player.tx = null;
+        m = record(ob, 60, 3, () => drive(0));
+        check('drop_' + name, smooth(m) && m.swallowAngle > 0.1 && m.swallowAngle < 1 &&
+          m.swallowed > 0 && m.swallowed <= 1.25, show(m));
+      }
+
+      // A stack slice, well off centre in a big hole
+      init(LEVELS.city);
+      const slice = objects.find(o => o.stackId && o.baseY <= 0.5);
+      for (const h of holes) if (!h.isPlayer) { h.retarget = 1e9; h.x = h.tx = -slice.x; h.z = h.tz = -slice.z; }
+      player.trueR = 100;
+      player.r = tierSize(player);
+      player.x = slice.x - (player.r - slice.r - 1); player.z = slice.z;
+      player.tx = null; player.vx = player.vz = 0;
+      running = true;
+      timeLeft = MATCH_TIME;
+      m = record(slice, 60, 3, () => drive(0));
+      check('stack_slice', smooth(m) && m.swallowed > 0 && m.swallowed <= 1.25, show(m));
+      running = false;
+    } catch (e) {
+      log('SMOKE FAIL topple exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    } finally {
+      renderer.render = realRender;
       SAVE.color = oldColor;
       SAVE.design = oldDesign;
     }
@@ -938,6 +1135,7 @@
           eat_cost: testEatCost,
           motion: testMotion,
           pit: testPit,
+          topple: testTopple,
           battle_elimination: testBattleElimination,
           stacked_building: testStackedBuildingEating
         };

@@ -103,6 +103,34 @@ function sizeProgress(trueR) {
   return clamp((trueR - from) / (SIZE_TIERS[lv] - from), 0, 1);
 }
 
+// ---- Toppling ----------------------------------------------------------------
+const TOPPLE_GAIN = 1000;         // divided by height: taller things go over slower
+const TOPPLE_SEED = 0.12;         // an upright item still starts to go
+
+/** Angular acceleration of an item going over an edge; overhang is 0..1. */
+function toppleAccel(angle, overhang, height) {
+  return TOPPLE_GAIN / height * (1 + overhang) * Math.sin(Math.max(angle, TOPPLE_SEED));
+}
+
+/** Move from (x, z) towards (tx, tz) by no more than max. Writes into out. */
+function boundedStep(x, z, tx, tz, max, out) {
+  const dx = tx - x, dz = tz - z, d = Math.hypot(dx, dz);
+  const k = d > max ? max / d : 1;
+  out.x = x + dx * k; out.z = z + dz * k;
+  return out;
+}
+
+/** Turn a vector by rz about z, then by rx about x: the lean of a mesh with
+ *  rotation order XZY, leaving out its yaw. Writes into out. */
+function tiltVector(x, y, z, rx, rz, out) {
+  const cz = Math.cos(rz), sz = Math.sin(rz), cx = Math.cos(rx), sx = Math.sin(rx);
+  const y1 = x * sz + y * cz;
+  out.x = x * cz - y * sz;
+  out.y = y1 * cx - z * sx;
+  out.z = y1 * sx + z * cx;
+  return out;
+}
+
 // ---- Seeded RNG and rand/pick wiring -----------------------------------------
 /** Mulberry32 seeded RNG: returns a () => [0,1) function. */
 function mulberry32(seed) {
@@ -228,6 +256,7 @@ if (typeof module !== 'undefined' && module.exports) {
     clamp, dist, areaOf, sizeLevel,
     growRadius, maxHoleRadiusFor, tierRadiusFor, damp, growStep, canEatR, battleReward, checkinToday,
     playableLevelIds, botSkill, advancesLevel, rankHoles, sizeProgress,
+    toppleAccel, boundedStep, tiltVector,
     mulberry32, setRandSource, currentRandSource, rand, pick,
     makeGrid
   };

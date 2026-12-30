@@ -320,3 +320,28 @@ describe('easing', () => {
     assert.strictEqual(r, 24);
   });
 });
+
+describe('toppling', () => {
+  test('toppleAccel starts an upright item and grows with angle and overhang', () => {
+    assert(core.toppleAccel(0, 0, 10) > 0);
+    assert(core.toppleAccel(0.8, 0, 10) > core.toppleAccel(0.3, 0, 10));
+    assert(core.toppleAccel(0.3, 1, 10) > core.toppleAccel(0.3, 0, 10));
+  });
+  test('toppleAccel is slower for taller items', () => {
+    assert(core.toppleAccel(0.5, 0, 36) < core.toppleAccel(0.5, 0, 10));
+  });
+  test('boundedStep reaches a near target and only goes so far to a distant one', () => {
+    const out = { x: 0, z: 0 };
+    assert.deepStrictEqual(core.boundedStep(1, 1, 2, 1, 5, out), { x: 2, z: 1 });
+    core.boundedStep(0, 0, 30, 40, 5, out);
+    assert(Math.abs(out.x - 3) < 1e-9 && Math.abs(out.z - 4) < 1e-9);
+  });
+  test('tiltVector turns by z, then by x', () => {
+    const out = { x: 0, y: 0, z: 0 };
+    const near = (x, y, z) => assert(
+      Math.hypot(out.x - x, out.y - y, out.z - z) < 1e-9, JSON.stringify(out));
+    core.tiltVector(0, 1, 0, 0, -Math.PI / 2, out); near(1, 0, 0);
+    core.tiltVector(0, 1, 0, Math.PI / 2, 0, out); near(0, 0, 1);
+    core.tiltVector(1, 0, 0, Math.PI / 2, Math.PI / 2, out); near(0, 0, 1);
+  });
+});

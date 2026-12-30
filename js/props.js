@@ -342,7 +342,13 @@ function _createBlobShadow(propRadius, propHeight) {
   mesh.frustumCulled = true;
   mesh.matrixAutoUpdate = false;
   mesh.updateMatrix();
+  mesh.userData.blob = true;
   return mesh;
+}
+
+/** A blob shadow is part of its prop's mesh, so it must not tilt up with it. */
+function showBlob(mesh, visible) {
+  for (const child of mesh.children) if (child.userData.blob) child.visible = visible;
 }
 
 function optimizeProp(root, propName, propStats, baseY) {
