@@ -51,8 +51,8 @@ for planning and verification.
   once). Parallel agents are only safe on disjoint files AND with no resumes;
   when in doubt, run one agent at a time against a clean committed tree.
 
-Beads server: `dolt sql-server --port 3307` running from `~/.beads-dolt`
-(start it if `bd` reports the server unreachable).
+Beads (bd 1.3+) keeps its database inside `.beads/`; no server is needed.
+It has no remote and auto-push is off, since this repo is public.
 
 ## Smoke testing (put this recipe in every bead)
 
