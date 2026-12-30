@@ -1,25 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run unit tests
-echo "=== Unit tests ==="
-node --test tests/unit/
-UNIT_EXIT=$?
+cd "$(dirname "$0")/.."
 
-# Run integration smoke tests (skip gracefully if chrome.exe missing)
+# Run unit tests (a failure here must not stop the smoke suite)
+echo "=== Unit tests ==="
+UNIT_EXIT=0
+node --test tests/unit/*.test.js || UNIT_EXIT=$?
+
+# Run integration smoke tests
 echo ""
 echo "=== Integration smoke tests ==="
-if bash tests/integration/run-smoke.sh; then
-  SMOKE_EXIT=0
-else
-  SMOKE_EXIT=$?
-fi
+SMOKE_EXIT=0
+bash tests/integration/run-smoke.sh || SMOKE_EXIT=$?
 
 # Exit with first failure
-if [ $UNIT_EXIT -ne 0 ]; then
-  exit $UNIT_EXIT
+if [ "$UNIT_EXIT" -ne 0 ]; then
+  exit "$UNIT_EXIT"
 fi
-if [ $SMOKE_EXIT -ne 0 ]; then
-  exit $SMOKE_EXIT
-fi
-exit 0
+exit "$SMOKE_EXIT"

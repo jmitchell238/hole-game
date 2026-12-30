@@ -27,13 +27,16 @@ Per-level integration smoke tests: every level boots, props get eaten, solo-win 
 
 ### Run
 
-From the repo root (WSL):
+From the repo root (Git Bash or WSL):
 
 ```bash
-bash tests/integration/run-smoke.sh
+bash tests/integration/run-smoke.sh                    # everything, in three parallel groups
+bash tests/integration/run-smoke.sh city solo_win      # only these
 ```
 
-Or open `tests/integration/smoke-levels.html` in a desktop browser and read the on-page log / console.
+Names are level ids or `solo_win`, `battle_elimination`, `stacked_building`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
+
+Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma list>`) in a desktop browser and read the on-page log / console.
 
 ### Output
 

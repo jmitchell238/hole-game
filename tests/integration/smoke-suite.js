@@ -1,5 +1,7 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, solo-win, battle-elimination, zero console errors.
+// ?only=<comma list> of level ids and/or solo_win, battle_elimination,
+// stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
 
@@ -357,6 +359,8 @@
       const firstSlice = testStack.slices[0];
       player.x = firstSlice.x;
       player.z = firstSlice.z;
+      player.tx = firstSlice.x;
+      player.tz = firstSlice.z;
       syncHole(player);
 
       running = true;
@@ -426,17 +430,35 @@
           }
         }
 
-        // Test all levels for boot and eating
+        // Sections that run on the city level, in this order
+        const specialTests = {
+          solo_win: testSoloWin,
+          battle_elimination: testBattleElimination,
+          stacked_building: testStackedBuildingEating
+        };
         const levelIds = Object.keys(LEVELS).sort();
+
+        // ?only=a,b limits the run to those level ids / sections
+        const only = (new URLSearchParams(location.search).get('only') || '')
+          .split(',').map(n => n.trim()).filter(Boolean);
+        for (const name of only) {
+          if (!levelIds.includes(name) && !Object.prototype.hasOwnProperty.call(specialTests, name)) {
+            log('SMOKE FAIL unknown_section name=' + name);
+            fails++;
+          }
+        }
+        const wanted = name => only.length === 0 || only.includes(name);
+
+        // Test levels for boot and eating
         for (const levelId of levelIds) {
-          testLevel(levelId);
+          if (wanted(levelId)) testLevel(levelId);
         }
 
         // Test solo win, battle elimination, and stacked building eating on city
         if (LEVELS['city']) {
-          testSoloWin();
-          testBattleElimination();
-          testStackedBuildingEating();
+          for (const name of Object.keys(specialTests)) {
+            if (wanted(name)) specialTests[name]();
+          }
         }
 
         log('SMOKE RESULT ' + (fails === 0 ? 'pass' : 'fail'));
@@ -446,6 +468,9 @@
         log(e.stack || '');
         log('SMOKE RESULT fail');
       }
+      // The game loop would keep drawing until Chrome's time budget runs out,
+      // which in software WebGL costs far more than the tests themselves
+      if (renderer) renderer.render = function () {};
     }, 1000);
   });
 })();
