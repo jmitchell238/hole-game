@@ -3,8 +3,8 @@
 
 // The pit inside every hole: soil at the rim fading to black, with a black
 // floor that falling objects sink through and out of sight.
-// Fewer segments on tablets — same look at game camera distances.
-const HOLE_SEG = (typeof GFX !== 'undefined' && GFX.lowEnd) ? 12 : 32;
+// Only a handful of holes, so round edges cost next to nothing.
+const HOLE_SEG = (typeof GFX !== 'undefined' && GFX.lowEnd) ? 20 : 48;
 const PIT_GEO = new THREE.CylinderGeometry(1, 1, 1, HOLE_SEG, 1, true);
 const CAP_GEO = new THREE.CircleGeometry(1, HOLE_SEG);
 const PIT_MIN_DEPTH = 20;
@@ -74,7 +74,7 @@ function makeHole(x, z, name, isPlayer) {
   }
   // Pit walls, floor and shade (shared unit geos, scaled in syncHole). The
   // materials are per hole so that each pit shows only through its own mouth.
-  const stencil = _stencilId = _stencilId % 255 + 1;
+  const stencil = _stencilId = _stencilId % 199 + 1;   // 255 marks shadows (batch.js)
   const wall = new THREE.Mesh(PIT_GEO,
     drawAtStencil(pitMat === PIT_MAT ? PIT_MAT.clone() : pitMat, stencil));
   wall.position.set(x, 0, z);
@@ -103,7 +103,7 @@ function makeHole(x, z, name, isPlayer) {
 
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.88, 1.06, HOLE_SEG),
-    new THREE.MeshBasicMaterial({ color: ringColor, fog: false }));
+    linearMat(new THREE.MeshBasicMaterial({ color: ringColor, fog: false })));
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(x, 0.22, z);
   holeLayer.add(mouth); scene.add(wall); scene.add(cap); scene.add(ring);
@@ -113,10 +113,10 @@ function makeHole(x, z, name, isPlayer) {
   if (isPlayer && !GFX.lowEnd) {
     ghost = new THREE.Mesh(
       new THREE.RingGeometry(0.88, 1.06, HOLE_SEG),
-      new THREE.MeshBasicMaterial({
+      linearMat(new THREE.MeshBasicMaterial({
         color: ringColor, transparent: true, opacity: 0.3,
         depthTest: false, depthWrite: false, fog: false,
-      }));
+      })));
     ghost.rotation.x = -Math.PI / 2;
     ghost.position.set(x, 0.28, z);
     ghost.renderOrder = 999;

@@ -12,6 +12,7 @@ function init(level) {
   }
   objects = [];
   holes = [];
+  batchReset();
   applyEnvironment(level);
   setPitStyle(level);
   level.generate();          // roll this match's random layout
@@ -106,12 +107,9 @@ function lookAtHole() {
   camera.lookAt(player.x, 0, player.z - player.r * 0.35 * 0.15);
 }
 
+/** Take up a changed Shadows setting (SAVE.sunShadows) or quality tier. */
 function applyGfxSettings() {
-  // Low-end: never enable shadow maps (huge cost). Desktop can toggle.
-  const want = !GFX.lowEnd && !!SAVE.shadows;
-  renderer.shadowMap.enabled = want;
-  sun.castShadow = want;
-  if (ground) ground.receiveShadow = want;
+  batchRebuild();
 }
 
 let _hudTick = 0;
@@ -157,7 +155,7 @@ function autoDemoteToPerf() {
   GFX.qualityLabel = 'perf-auto';
   renderer.setPixelRatio(1);
   layoutFrame();
-  sun.intensity = 0;
+  if (currentLevel) setLights(currentLevel);
   applyGfxSettings();
   const flash = document.getElementById('levelUp');
   if (flash) {
@@ -173,14 +171,6 @@ function render(dt = 0) {
   // FreeCam mode: skip normal player-follow camera
   if (currentLevel && currentLevel.freeCam && typeof updateFreeCam === 'function') {
     updateFreeCam();
-    // Still update sun for lighting, but relative to gallery center
-    let sunX = 0, sunZ = 0;
-    if (typeof window !== 'undefined' && window.freeCamController) {
-      sunX = window.freeCamController.target.x - 260;
-      sunZ = window.freeCamController.target.z + 180;
-    }
-    sun.position.set(sunX, 520, sunZ);
-    sun.target.position.set(sunX + 260, 0, sunZ - 180);
   } else {
     // Normal mode: camera follows hole
     cameraPose(_camWant);
@@ -190,9 +180,12 @@ function render(dt = 0) {
       damp(camPos.z, _camWant.z, CAM_RATE, dt));
     camera.position.copy(camPos);
     lookAtHole();
-
-    sun.position.set(player.x - 260, 520, player.z + 180);
-    sun.target.position.set(player.x, 0, player.z);
+    // A near plane that rises with the camera keeps flat layers from flickering
+    const near = clamp(camPos.y * 0.12, 1, 60);
+    if (Math.abs(near - camera.near) > camera.near * 0.1) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
   }
 
   for (const h of holes) {
@@ -202,6 +195,7 @@ function render(dt = 0) {
 
   // Only thrash the scene graph when there are many props
   if (GFX.streamProps && typeof streamProps === 'function') streamProps(false);
+  batchDraw(dt);
 
   renderer.render(scene, camera);
 
