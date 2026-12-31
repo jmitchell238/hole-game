@@ -115,6 +115,7 @@ function buildSkin(url, cx, cy, rf, processImage) {
     const material = new THREE.MeshBasicMaterial({
       map: texture,
       transparent: true,
+      depthWrite: false,   // its clear corners must not hide the shadows beneath
       side: THREE.DoubleSide
     });
 
