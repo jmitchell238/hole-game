@@ -27,6 +27,7 @@ const ASSETS = [
   './js/input.js',
   './js/rules.js',
   './js/hud.js',
+  './js/hub.js',
   './js/main.js',
   './manifest.webmanifest',
   './icons/icon-180.png',
@@ -135,7 +136,8 @@ function networkFirst(request) {
       caches.open(CACHE).then(c => c.put(request, copy));
     }
     return res;
-  }).catch(() => caches.match(request).then(hit => hit || Response.error()));
+  }).catch(() => caches.match(request, { ignoreSearch: request.mode === 'navigate' })
+    .then(hit => hit || Response.error()));   // offline, ./?from=hub is still ./
 }
 
 function cacheFirst(request) {

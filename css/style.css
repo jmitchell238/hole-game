@@ -10,38 +10,91 @@ canvas.dragging { cursor: grabbing; }
 .tag { position: absolute; transform: translate(-50%, -100%);
   font-size: 12px; font-weight: 700; white-space: nowrap;
   text-shadow: 0 1px 3px rgba(0,0,0,.7); }
-#hud { position: absolute; top: max(12px, env(safe-area-inset-top));
-  left: max(14px, env(safe-area-inset-left)); pointer-events: none;
-  text-shadow: 0 1px 4px rgba(0,0,0,.6); }
-#timer { font-size: 34px; font-weight: 800; }
-#sizeInfo { font-size: 15px; opacity: .95; }
-#progressWrap { position: relative; width: 180px; height: 14px; border-radius: 8px;
-  background: rgba(22,27,34,.82); border: 1px solid #30363d;
-  overflow: hidden; }
-#progressFill { position: absolute; left: 0; top: 0; height: 100%;
-  background: linear-gradient(90deg, #58d68d, #ffcf40);
-  width: 0%; }
-#progressFill.animate { transition: width 0.3s ease; }
-#progressFill.done { background: linear-gradient(90deg, #ffcf40, #b9f73e);
-  box-shadow: 0 0 8px rgba(184,247,62,.6); }
-#progressPct { position: absolute; left: 50%; top: 50%;
-  transform: translate(-50%, -50%); font-size: 10px; font-weight: 600;
-  color: #e6edf3; text-shadow: 0 1px 2px rgba(0,0,0,.7);
-  pointer-events: none; }
-#hint { font-size: 12px; opacity: .8; margin-top: 4px; }
-#pauseBtn { position: absolute; top: max(10px, env(safe-area-inset-top));
-  left: 50%; transform: translateX(-50%); width: 46px; height: 46px;
-  border-radius: 50%; border: 1px solid #30363d; cursor: pointer;
-  background: rgba(22,27,34,.82); color: #e6edf3; font-size: 18px; z-index: 5; }
-#board { position: absolute; top: max(12px, env(safe-area-inset-top));
-  right: max(12px, env(safe-area-inset-right)); width: 188px;
-  background: rgba(22,27,34,.82); border: 1px solid #30363d; border-radius: 10px;
-  padding: 10px 12px; font-size: 13px; }
-#board h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: 1px;
-  text-transform: uppercase; opacity: .7; }
-.row { display: flex; justify-content: space-between; padding: 3px 0; }
-.row.me { color: #58d68d; font-weight: 700; }
-.rank { opacity: .55; width: 18px; display: inline-block; }
+/* ---- In-game display ----
+   Timer in the middle, board on the right, pause on the left. The middle gets
+   what the board leaves over, so the three can never touch. */
+#frame { --edge-t: max(10px, env(safe-area-inset-top)); --board: 176px;
+  --edge-l: max(12px, env(safe-area-inset-left));
+  --edge-r: max(12px, env(safe-area-inset-right));
+  --panel: rgba(16,23,38,.78); --line: rgba(255,255,255,.12);
+  --go: #58d68d; --warm: #ffb02e; --hot: #ff5a4d; }
+#hud { position: absolute; top: var(--edge-t); left: 0; right: 0;
+  margin: 0 auto; width: min(210px, 100% - 2 * (var(--board) + var(--edge-r) + 8px));
+  pointer-events: none; text-align: center; }
+#timer { display: inline-block; min-width: 3.1em; box-sizing: border-box;
+  padding: 3px 14px 4px; border-radius: 999px;
+  background: var(--panel); border: 2px solid var(--line);
+  font-size: 28px; line-height: 1.15; font-weight: 800; color: #fff;
+  font-variant-numeric: tabular-nums; }
+#timer.warm { color: #201400; background: var(--warm); border-color: #ffd48a; }
+#timer.last { color: #fff; background: var(--hot); border-color: #ffb0a8;
+  animation: timerPulse 1s ease-in-out infinite; }
+@keyframes timerPulse { 0%, 60%, 100% { transform: scale(1); } 15% { transform: scale(1.12); } }
+#progressWrap { position: relative; height: 22px; margin-top: 6px;
+  border-radius: 999px; overflow: hidden;
+  background: var(--panel); border: 2px solid var(--line); box-sizing: border-box; }
+#progressFill { position: absolute; left: 0; top: 0; height: 100%; width: 0%;
+  background: linear-gradient(180deg, #6fe58c, #2fb85a); }
+#progressFill.animate { transition: width .3s ease; }
+#progressFill.done { background: linear-gradient(180deg, #ffdf70, #f0a91e); }
+#sizeInfo { position: relative; font-size: 13px; line-height: 18px; font-weight: 800;
+  color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.75); }
+/* The label is for screen readers and tests; "Max size" also shows. */
+#progressPct { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+#progressFill.done ~ #sizeInfo { visibility: hidden; }
+#progressFill.done ~ #progressPct { opacity: 1; font-size: 13px; line-height: 18px;
+  font-weight: 800; color: #201400; }
+
+#pauseBtn, #hubBtn { cursor: pointer; color: #fff; border: 2px solid var(--line);
+  background: var(--panel); }
+#pauseBtn { position: absolute; top: var(--edge-t); left: var(--edge-l);
+  width: 46px; height: 46px; padding: 0; border-radius: 15px; z-index: 5; }
+#pauseBtn svg { display: block; width: 24px; height: 24px; margin: auto; fill: currentColor; }
+#pauseBtn:active { transform: scale(.94); }
+#fpsChip { top: calc(var(--edge-t) + 54px) !important; }
+
+#board { position: absolute; top: var(--edge-t); right: var(--edge-r);
+  width: var(--board); box-sizing: border-box; padding: 6px 10px;
+  background: var(--panel); border: 2px solid var(--line); border-radius: 15px;
+  font-size: 14px; pointer-events: none; }
+.row { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-weight: 600; }
+.row .rank { flex: none; width: 1ch; text-align: center; font-size: .85em; opacity: .65; }
+.row .dot { flex: none; width: 10px; height: 10px; border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(255,255,255,.35); }
+.row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; text-align: left; }
+.row b { flex: none; font-weight: 800; font-variant-numeric: tabular-nums; }
+.row.me { color: #7df0a6; font-weight: 800; }
+.row:first-child .rank { color: #ffcf40; opacity: 1; font-weight: 800; }
+
+/* Short notices sit under the timer, clear of the hole in the middle. */
+#notice, #levelUp { position: absolute; left: 0; right: 0; text-align: center;
+  white-space: nowrap; pointer-events: none; font-weight: 800; color: #fff;
+  text-shadow: 0 2px 0 rgba(10,16,30,.75), 0 0 10px rgba(10,16,30,.6); z-index: 8; }
+#notice { top: calc(var(--edge-t) + 74px); font-size: 24px; opacity: 0; }
+#levelUp { top: calc(var(--edge-t) + 106px); font-size: 44px; line-height: 1;
+  font-weight: 900; color: #ffd24a; }
+@keyframes noticePop {
+  0% { transform: translateY(8px) scale(.85); opacity: 0; }
+  12%, 78% { transform: none; opacity: 1; }
+  100% { transform: translateY(-6px); opacity: 0; }
+}
+@keyframes levelUpPop {
+  0% { transform: scale(.5); opacity: 0; }
+  18% { transform: scale(1.18); opacity: 1; }
+  32%, 70% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+/* A bigger hole is close: red edges, and an arrow that points at it. */
+#threat { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  transition: opacity .25s; box-shadow: inset 0 0 70px 12px rgba(255,50,40,.75); }
+#threat.on { opacity: 1; }
+#threat i { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+#threat i::before { content: ''; position: absolute; left: min(27vmin, 210px); top: -17px;
+  border: 17px solid transparent; border-left: 26px solid #ff4d42; border-right: 0;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
+
 .menu { position: absolute; inset: 0; display: flex; flex-direction: column;
   align-items: center; justify-content: center; text-align: center;
   background: rgba(13,17,23,.9); z-index: 10; }
@@ -65,8 +118,28 @@ canvas.dragging { cursor: grabbing; }
 #startBtn:hover { background: linear-gradient(180deg,#aeff75,#50d960); }
 #startBtn:active { transform: translateY(3px); box-shadow: 0 2px 0 #2b8f3a, 0 10px 22px rgba(0,0,0,.45), inset 0 2px 0 rgba(255,255,255,.5); }
 .hidden { display: none !important; }
-#finalBoard { text-align: left; min-width: 260px; margin-bottom: 20px; }
-#finalBoard .row { padding: 5px 0; border-bottom: 1px solid #21262d; }
+#finalBoard { width: min(320px, 84vw); box-sizing: border-box; margin: 0 0 12px;
+  padding: 6px 14px; border-radius: 15px; font-size: 15px;
+  background: rgba(16,23,38,.86); border: 1px solid rgba(255,255,255,.12); }
+#finalBoard .row { padding: 4px 0; }
+#finalBoard .row + .row { border-top: 1px solid rgba(255,255,255,.07); }
+#resultStats { display: flex; gap: 8px; margin: 6px 0 10px; }
+#resultStats div { min-width: 84px; padding: 8px 10px; border-radius: 15px;
+  background: rgba(16,23,38,.86); border: 1px solid rgba(255,255,255,.12); }
+#resultStats b { display: block; font-size: 23px; font-weight: 900; white-space: nowrap; }
+#resultStats span { font-size: 12px; opacity: .75; white-space: nowrap; }
+/* Results take the Play page over: the logo and total gold make room */
+.results #logo, .results #goldPlay { display: none; }
+.results #matchResult { font-size: 32px; font-weight: 900; }
+.menu.results #playText { margin: 0 0 8px; }
+.results #startBtn { flex: none; }
+#hubBtn { position: absolute; top: var(--edge-t); left: var(--edge-l);
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px;
+  margin: 0; padding: 0 16px 0 10px; border-radius: 15px; font-size: 15px; font-weight: 700;
+  color: #fff; background: var(--panel); z-index: 5; }
+.menu #hubBtn:hover { background: rgba(30,42,66,.9); }
+#hubBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor;
+  stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 /* ---- Main-menu tab bar & pages ---- */
 .page { display: flex; flex-direction: column; align-items: center;
   width: min(560px, 94vw); max-height: calc(100% - 92px);
@@ -154,38 +227,23 @@ canvas.dragging { cursor: grabbing; }
 #levelSelect button.active { background: #58d68d; color: #0d1117; }
 #levelSelect button.active:hover { background: #6fe3a0; }
 
-/* Level-up flash animation */
-#levelUp {
-  position: absolute; top: 50%; left: 0; right: 0;
-  transform: translateY(-50%);
-  text-align: center; white-space: nowrap;
-  font-size: 64px; font-weight: 700;
-  color: #ffcf40; text-shadow: 0 2px 8px rgba(0,0,0,.8);
-  pointer-events: none; z-index: 8;
-  animation: levelUpPop 1s ease-out forwards;
-}
-#levelUp.hidden { display: none !important; }
-@keyframes levelUpPop {
-  0% { transform: translateY(-50%) scale(0.6); opacity: 1; }
-  70% { transform: translateY(-50%) scale(1.15); opacity: 1; }
-  100% { transform: translateY(-50%) scale(1.15); opacity: 0; }
-}
-
-/* Eat popups */
-.popup {
-  position: absolute;
-  font-size: 18px;
-  font-weight: 700;
-  color: #ffd75e;
-  text-shadow: 0 2px 6px rgba(0,0,0,.8);
-  pointer-events: none;
-  white-space: nowrap;
-  transform: translate(-50%, -50%);
-  animation: popupRise 0.8s ease-out forwards;
-}
+/* Eat popups: the outer element is moved, the number inside animates */
+#popups { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.popup { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.popup b { position: absolute; white-space: nowrap; font-size: 20px; font-weight: 800;
+  color: #fff3b8; text-shadow: 0 2px 0 rgba(10,16,30,.7), 0 0 6px rgba(10,16,30,.5);
+  animation: popupRise .8s ease-out forwards; }
+.popup b.mid { font-size: 27px; color: #ffcf40; }
+.popup b.big { font-size: 42px; font-weight: 900; color: #ff9a2e; }
 @keyframes popupRise {
-  0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -96px) scale(1); opacity: 0; }
+  0% { transform: translate(-50%, -50%) scale(.7); opacity: 1; }
+  20% { transform: translate(-50%, -80%) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -88px) scale(1); opacity: 0; }
+}
+@keyframes popupRise2 {
+  0% { transform: translate(-50%, -50%) scale(.7); opacity: 1; }
+  20% { transform: translate(-50%, -80%) scale(1.15); opacity: 1; }
+  100% { transform: translate(-50%, -88px) scale(1); opacity: 0; }
 }
 
 /* Level sky gradients */
@@ -195,14 +253,54 @@ canvas.dragging { cursor: grabbing; }
 #frame.sky-desert { background: linear-gradient(to bottom, #ffeaa7 0%, #ffe8b6 100%); }
 #frame.sky-medieval { background: linear-gradient(to bottom, #8a9aaa 0%, #bfd8e8 100%); }
 
-/* Narrow (portrait) frames: compact leaderboard and headline. */
-@media (max-aspect-ratio: 1/1) {
-  #board { width: 138px; font-size: 11px; padding: 8px 9px; }
-  #timer { font-size: 26px; }
+/* Narrow (portrait) frames: three rivals plus you, and smaller type. */
+@media (max-width: 640px), (max-aspect-ratio: 1/1) {
   .page h1 { font-size: 30px; }
   #logo { font-size: 42px; }
   .menu p { font-size: 14px; }
   #tabbar button { font-size: 12px; gap: 5px; min-width: 0; }
   #tabbar img { height: 20px; }
-  #levelUp { font-size: 40px; }
+}
+@media (max-width: 640px) {
+  #frame { --board: clamp(96px, 30vw, 150px); }
+  #board { font-size: 12px; padding: 4px 7px; }
+  #board .extra { display: none; }
+  #board .row { gap: 4px; }
+  #board .dot { width: 8px; height: 8px; }
+  #timer { font-size: 23px; padding: 2px 8px 3px; }
+  #progressWrap { height: 20px; }
+  #sizeInfo, #progressFill.done ~ #progressPct { font-size: 12px; line-height: 16px; }
+  #notice { font-size: 20px; }
+  #levelUp { font-size: 36px; }
+}
+/* Phones on their side: little height, so notices move up and pages use two columns. */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  #board { font-size: 12px; padding: 4px 8px; }
+  #board .row { padding: 1px 0; }
+  #timer { font-size: 22px; }
+  #notice { top: calc(var(--edge-t) + 58px); font-size: 18px; }
+  #levelUp { top: calc(var(--edge-t) + 80px); font-size: 28px; }
+  #logo { font-size: 44px; }
+  .menu p { margin-bottom: 10px; }
+  .page { max-height: calc(100% - 60px); padding-bottom: 8px; margin-bottom: 52px; }
+  #tabbar button { padding: 8px 0 10px; }
+  #startBtn { padding: 10px 0; }
+  .results #playPage { display: grid; width: min(720px, 94vw); column-gap: 22px;
+    grid-template-columns: 1fr auto; justify-items: center; align-content: center; }
+  .results #playPage.hidden { display: none; }
+  .results #playPage > * { grid-column: 1; }
+  .results #playPage > #finalBoard { grid-column: 2; grid-row: 1 / span 6;
+    align-self: center; width: 250px; margin: 0; font-size: 14px; }
+  .results #matchResult { font-size: 26px; }
+  .results #startBtn { width: 260px; }
+  #pauseMenu h1 { font-size: 34px; }
+  #pauseMenu p { margin-bottom: 8px; }
+  #pauseMenu button { padding: 9px 26px; margin: 4px; }
+}
+@media (max-width: 360px) and (max-height: 600px) {
+  .results #matchResult { font-size: 25px; }
+  #resultStats div { min-width: 74px; padding: 6px 8px; }
+  #resultStats b { font-size: 20px; }
+  #finalBoard { font-size: 13px; margin-bottom: 8px; }
+  #finalBoard .row { padding: 2px 0; }
 }

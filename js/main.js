@@ -68,23 +68,59 @@ function init(level) {
 }
 
 // ---- Popup system for eat feedback -------------------------------------------
-let popupPool = [];
-let livePopups = [];  // array of live popup elements
-let nextPopupId = 0;
-function spawnPopup(h, pts) {
-  let popup;
-  if (popupPool.length > 0) {
-    popup = popupPool.pop();
+const POPUP_LIFE = 0.8;        // seconds
+const POPUP_JOIN = 0.3;        // bites this close together share one popup…
+const POPUP_JOIN_MAX = 1;      // …until it has been up this long
+const popupLayer = document.getElementById('popups');
+const popupPool = [];
+const livePopups = [];         // newest last
+
+/** Show "+pts" over the hole; a quick run of bites adds up in one popup. */
+function spawnPopup(h, pts, ob) {
+  if (ob) announceMeal(ob);
+  const now = performance.now();
+  let popup = livePopups[livePopups.length - 1];
+  if (popup && popup.hole === h && now - popup.startTime < POPUP_JOIN * 1000 &&
+      now - popup.born < POPUP_JOIN_MAX * 1000) {
+    popup.pts += pts;
+    popup.biggest = Math.max(popup.biggest, pts);
   } else {
-    popup = document.createElement('div');
-    popup.className = 'popup';
-    document.getElementById('tags').appendChild(popup);
+    popup = popupPool.pop();
+    if (!popup) {
+      const el = document.createElement('div');
+      el.className = 'popup';
+      popup = { el, label: el.appendChild(document.createElement('b')) };
+      popupLayer.appendChild(el);
+    }
+    popup.hole = h; popup.born = now; popup.pts = popup.biggest = pts;
+    popup.el.style.display = 'block';
+    livePopups.push(popup);
   }
-  popup.textContent = '+' + pts;
-  popup.style.display = 'block';
-  popup.userData = { hole: h, startTime: performance.now(), id: nextPopupId++ };
-  livePopups.push(popup);
+  popup.startTime = now;
+  popup.label.textContent = '+' + popup.pts;
+  popup.label.className = popup.biggest >= 20 ? 'big' : popup.biggest >= 9 ? 'mid' : '';
+  // Restart the rise without forcing a layout: alternate two equal animations
+  popup.flip = !popup.flip;
+  popup.label.style.animationName = popup.flip ? 'popupRise' : 'popupRise2';
   return popup;
+}
+
+/** Keep live popups over their hole, and retire the finished ones. */
+function updatePopups() {
+  const now = performance.now();
+  let kept = 0;
+  for (const popup of livePopups) {
+    if (now - popup.startTime > POPUP_LIFE * 1000) {
+      popup.el.style.display = 'none';
+      popupPool.push(popup);
+      continue;
+    }
+    livePopups[kept++] = popup;
+    const v = _screen.set(popup.hole.x, 6, popup.hole.z).project(camera);
+    if (v.z <= 1) popup.el.style.transform =
+      `translate(${((v.x * 0.5 + 0.5) * FRAME.w).toFixed(1)}px,${((-v.y * 0.5 + 0.5) * FRAME.h).toFixed(1)}px)`;
+  }
+  livePopups.length = kept;
 }
 
 // ---- Camera + render -----------------------------------------------------------
@@ -237,29 +273,7 @@ function render(dt = 0) {
     }
   }
 
-  // Popups
-  const popupsToRemove = [];
-  for (let i = livePopups.length - 1; i >= 0; i--) {
-    const popup = livePopups[i];
-    if (!popup.userData) {
-      livePopups.splice(i, 1);
-      continue;
-    }
-    const age = (performance.now() - popup.userData.startTime) / 1000;
-    if (age > 0.8) {
-      popup.style.display = 'none';
-      popupsToRemove.push(popup);
-      livePopups.splice(i, 1);
-    } else {
-      const h = popup.userData.hole;
-      const pv = _screen.set(h.x, 6, h.z).project(camera);
-      if (pv.z <= 1) {
-        popup.style.left = (pv.x * 0.5 + 0.5) * FRAME.w + 'px';
-        popup.style.top = (-pv.y * 0.5 + 0.5) * FRAME.h + 'px';
-      }
-    }
-  }
-  popupsToRemove.forEach(p => { popupPool.push(p); });
+  updatePopups();
 }
 
 // ---- Flow -----------------------------------------------------------------------
@@ -272,6 +286,7 @@ document.getElementById('restartBtn').onclick = () => {
 document.getElementById('exitBtn').onclick = () => {
   if (!confirm('Are you sure? Progress will be lost!')) return;
   running = false; paused = false; pauseMenu.classList.add('hidden'); joyShow(false);
+  clearResults();
   showTab('play'); overlay.classList.remove('hidden');
 };
 pauseBtn.onclick = togglePause;
@@ -298,8 +313,8 @@ function start() {
   const forced = SAVE.debug && selectedLevelId;
   init(LEVELS[forced ? selectedLevelId : pick(playableLevelIds(LEVELS))]);
   dragging = false;
-  overlay.classList.add('hidden'); finalBoard.classList.add('hidden');
-  document.getElementById('matchResult').classList.add('hidden');
+  overlay.classList.add('hidden');
+  clearResults();
   pauseBtn.classList.remove('hidden');
   joyShow(SAVE.controls === 'touch');
   running = true; paused = false;
@@ -333,24 +348,11 @@ function endMatch() {
     return;
   }
 
-  // Write result to #matchResult, NOT to #logo h1
-  const matchResultEl = document.getElementById('matchResult');
-  matchResultEl.textContent =
-    player.eaten ? 'Swallowed! 💀'
-    : rank === 1 && alive.length === 1 ? 'You ate everyone! 🏆'
-    : rank === 1 ? 'You win! 🏆'
-    : rank <= 3 ? `You placed #${rank}`
-    : `You placed #${rank}. Top 3 moves up.`;
-  matchResultEl.classList.remove('hidden');
-
-  document.getElementById('playText').textContent = (player.eaten
-    ? 'A bigger hole got you. Watch the leaderboard and keep your distance.'
-    : `Final size ${Math.round(tierSize(player))} · ${currentLevel.progressLabel} ` +
-      Math.round((1 - objects.length/levelTotal)*100) + '%.')
-    + ` You earned ${reward} 🪙.`;
-  finalBoard.innerHTML = boardHtml(alive);
-  finalBoard.classList.remove('hidden');
-  document.getElementById('startBtn').textContent = levelUp ? 'Next level' : 'Try again';
+  showResults({
+    rank, reward, levelUp, alive, eaten: !!player.eaten,
+    size: sizeLevel(player.trueR),
+    devoured: Math.round((1 - objects.length / levelTotal) * 100),
+  });
   pauseBtn.classList.add('hidden');
   showTab('play');
   overlay.classList.remove('hidden');
