@@ -10,6 +10,10 @@
     return h;
   });
   player = holes[0]; player.x = 0; player.z = 0;
+  if (state === 'danger') {            // only the biggest one is near, on the asked side
+    const t = (+(q.get('from') || 0)) * Math.PI / 180;
+    holes.forEach((h, i) => { if (i) { h.x = i === 1 ? Math.cos(t) * 130 : 900; h.z = i === 1 ? Math.sin(t) * 130 : 900; } });
+  }
   currentLevel = { noEat: false, progressLabel: 'City devoured' };
   matchTime = MATCH_TIME;
   timeLeft = state === 'last' ? 8.4 : state === 'danger' ? 24 : 96;
@@ -35,6 +39,10 @@
     menu('play');
   }
   if (state === 'pause') pauseMenu.classList.remove('hidden');
-  if (state === 'menu') menu('play');
+  if (state === 'menu' || state === 'nogl') menu('play');
+  if (state === 'nogl') {
+    document.getElementById('noGl').classList.remove('hidden');
+    for (const id of ['startBtn', 'playText']) document.getElementById(id).classList.add('hidden');
+  }
   if (state === 'store' || state === 'settings') menu(state);
 }

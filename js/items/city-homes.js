@@ -22,8 +22,9 @@ function side(k, pts, width, color, z, o) {
 function axles(k, xs, halfWidth, r) {
   const w = halfWidth * 2;
   for (const x of xs) {
+    if (k.lite) { k.box(r * 1.8, r * 1.9, w, TIRE, x, 0.05, 0); continue; }
     k.cyl(r, r, w, TIRE, x, r - w / 2, 0, { rx: HALF_PI, seg: 10 });
-    if (!k.lite) k.cyl(r * 0.5, r * 0.5, w + 0.3, HUB, x, r - w / 2 - 0.15, 0, { rx: HALF_PI, seg: 5 });
+    k.cyl(r * 0.5, r * 0.5, w + 0.3, HUB, x, r - w / 2 - 0.15, 0, { rx: HALF_PI, seg: 5 });
   }
 }
 
@@ -85,9 +86,10 @@ function acUnit(k, x, y, z, s) {
 }
 
 function chimney(k, x, y, z, h, color) {
-  k.box(2.8, h, 2.8, color, x, y, z);
+  k.box(2.8, h, 2.8, color, x, y, z, { topColor: STONE });
+  if (k.lite) return;
   k.box(3.6, 0.9, 3.6, STONE, x, y + h - 0.6, z);
-  if (!k.lite) k.cyl(0.6, 0.8, 1.3, 0x7a3a2a, x, y + h + 0.2, z, { seg: 6 });
+  k.cyl(0.6, 0.8, 1.3, 0x7a3a2a, x, y + h + 0.2, z, { seg: 6 });
 }
 
 function bushBox(k, w, x, y, z, flowers) {
@@ -98,39 +100,60 @@ function bushBox(k, w, x, y, z, flowers) {
 }
 
 function door(k, x, z, color, h) {
-  k.box(3.4, h || 6.6, 0.6, WHITE, x, 0, z);
+  if (!k.lite) k.box(3.4, h || 6.6, 0.6, WHITE, x, 0, z);
   k.box(2.6, (h || 6.6) - 0.5, 0.8, color, x, 0, z + 0.1);
 }
 
 // ---- Small vehicles ------------------------------------------------------------
 registerItem('motorbike', { r: 4.9, h: 6, label: 'Motorbike' }, [k => {
-  for (const x of [-3, 3]) {
-    k.cyl(1.6, 1.6, 1.1, TIRE, x, 1.05, 0, { rx: HALF_PI, seg: 12 });
-    if (!k.lite) k.cyl(0.8, 0.8, 1.3, CHROME, x, 0.95, 0, { rx: HALF_PI, seg: 6 });
+  const paint = { tint: true };
+  for (const x of [-2.95, 2.95]) {
+    if (k.lite) { k.box(3.2, 3.2, 1.4, TIRE, x, 0.05, 0); continue; }
+    k.cyl(1.8, 1.8, 1.5, TIRE, x, 1.05, 0, { rx: HALF_PI, seg: 10 });
+    k.cyl(1, 1, 1.7, CHROME, x, 0.95, 0, { rx: HALF_PI, seg: 6 });
   }
-  k.box(3.6, 1.6, 1.7, TRIM, 0, 1, 0);                                       // engine
-  side(k, [[-1, 3], [1.6, 2.8], [2.2, 3.6], [1.2, 4.7], [-0.6, 4.4]], 2, 0xffffff, 0, { tint: true });
-  k.box(3.6, 0.9, 1.6, 0x3a2b26, -2.1, 3.3, 0, { bevel: 0.35, rz: -0.08 });  // seat
-  k.box(2.2, 0.5, 1.5, 0xffffff, -3.7, 3, 0, { rz: -0.3, tint: true });      // rear guard
-  k.box(0.5, 4.2, 1.5, CHROME, 2.6, 1.3, 0, { rz: 0.3 });                    // fork
-  k.box(0.6, 0.6, 5, TRIM, 1.7, 5, 0);                                       // handlebar
+  k.box(3.8, 2.4, 2, TRIM, 0, 0.9, 0);                                       // engine
+  side(k, [[-0.9, 3], [1.9, 2.6], [2.5, 3.9], [1.5, 5], [-0.4, 4.5]], 2.6, 0xffffff, 0, paint);   // tank
+  k.box(3.2, 1.1, 2.3, 0x4a332a, -1.9, 3.4, 0, { bevel: 0.45, rz: -0.06 });  // seat
+  k.box(2, 1.5, 2.1, 0xffffff, -3.7, 3, 0, { rz: -0.3, bevel: 0.4, tint: true });   // tail
+  k.box(0.7, 0.7, 5.4, TRIM, 1.6, 5, 0);                                     // handlebar
   if (k.lite) return;
-  k.ball(0.75, WARM, 3, 3.9, 0, { seg: 8 });
-  k.box(1.8, 0.4, 1.4, 0xffffff, 3.1, 2.7, 0, { tint: true });
-  k.cyl(0.4, 0.4, 4, CHROME, -2.3, -0.6, 1.1, { rz: HALF_PI, seg: 6 });
-  k.box(0.7, 0.9, 1, TIRE, 1.6, 4.8, 2.3); k.box(0.7, 0.9, 1, TIRE, 1.6, 4.8, -2.3);
-}], { tints: [0xd8433a, 0x2f6fc4, 0xf0b32e, 0x2f9c95, 0xe8743b, 0x3a4250] });
+  for (const z of [-0.95, 0.95]) {
+    k.box(0.5, 4.4, 0.5, CHROME, 2.65, 1.2, z, { rz: 0.3 });                 // fork
+    k.cyl(0.5, 0.42, 4.2, CHROME, -2, -0.8, z * 1.5, { rz: HALF_PI, seg: 5 });   // exhausts
+  }
+  k.box(1.6, 1.7, 1.2, 0x6a4a34, -3.3, 1.9, 1.55, { bevel: 0.3 });           // saddle bags
+  k.box(1.6, 1.7, 1.2, 0x6a4a34, -3.3, 1.9, -1.55, { bevel: 0.3 });
+  k.box(2.4, 0.5, 1.9, 0xffffff, 3.2, 2.85, 0, { tint: true, taper: 0.8 });  // front guard
+  k.ball(0.95, WARM, 2.7, 3.5, 0, { seg: 7 });
+  k.box(0.3, 1.5, 2.2, 0xbfe4f0, 2.2, 4.7, 0, { rz: 0.45 });                 // windscreen
+  k.box(0.9, 0.95, 1.1, TIRE, 1.6, 4.85, 2.3); k.box(0.9, 0.95, 1.1, TIRE, 1.6, 4.85, -2.3);
+  k.box(1.8, 0.2, 0.8, WHITE, 0.6, 4.75, 0, { rz: 0.24 });                   // tank stripe
+  k.box(0.4, 0.7, 1.4, TAIL, -4.55, 3.3, 0);
+}], { tints: [0xd8433a, 0x2f6fc4, 0xf0b32e, 0x2f9c95, 0xe8743b, 0x7a4fb5] });
+
+/** Wheel arches, bumpers and mirrors of a car (full version only). */
+function carTrim(k, o) {
+  const { xs, half, r, front, back, mirrorX, mirrorY } = o;
+  for (const x of xs) for (const s of [-1, 1])
+    k.box(r * 2.6, 0.7, 0.7, 0xc4c4c4, x, r * 2 + 0.2, s * (half + 0.05), { tint: true });
+  k.box(0.9, 1.1, half * 1.9, CHROME, front, 1.3, 0, { bevel: 0.3 });
+  k.box(0.9, 1.1, half * 1.9, CHROME, back, 1.3, 0, { bevel: 0.3 });
+  for (const s of [-1, 1]) k.box(1, 0.8, 1, 0xffffff, mirrorX, mirrorY, s * (half + 0.45), { tint: true });
+}
 
 registerItem('hatch', { r: 9, h: 8, label: 'Little car' }, [k => {
-  k.box(16.4, 1.4, 7.4, TRIM, 0, 1, 0, { bevel: 0.4 });
+  k.box(16.4, 1.4, 7.2, TRIM, 0, 1, 0, { bevel: 0.4 });
   side(k, [[-8, 1.9], [8, 1.9], [8, 3.7], [7.2, 4.6], [3.2, 5.1], [-7.2, 5.1], [-8, 4.2]], 7.4, 0xffffff, 0, { tint: true });
-  cabin(k, 10.4, 7.2, 2.6, -2, 5, { taper: 0.82 });
+  cabin(k, 10.4, 7.2, 2.6, -2, 5, { taper: 0.82, roof: WHITE });
   axles(k, [-4.9, 4.9], 4, 1.9);
-  lights(k, 7.9, -7.9, 2.5, 2.9, 1.6);
+  lights(k, 7.9, -7.9, 2.5, 2.9, 1.8);
   if (k.lite) return;
-  k.box(3.2, 0.25, 1.5, WHITE, 5.2, 4.72, 0, { rz: -0.13 });                 // bonnet stripe
-  k.box(3.8, 0.3, 1.5, WHITE, -2, 7.8, 0, {});
-  k.box(0.8, 0.7, 9, 0xffffff, 2.4, 4.7, 0, { tint: true });                 // mirrors
+  carTrim(k, { xs: [-4.9, 4.9], half: 3.7, r: 1.9, front: 8.1, back: -8.1, mirrorX: 2.6, mirrorY: 4.8 });
+  k.box(4.2, 0.6, 4, GLASS, -1.4, 7.95, 0);                                  // glass roof
+  for (const z of [-1.3, 1.3]) k.box(3.6, 0.25, 0.9, WHITE, 5.3, 4.72, z, { rz: -0.13 });   // bonnet stripes
+  k.box(1.5, 0.5, 6.6, 0xffffff, -6.9, 7.3, 0, { rz: 0.16, tint: true });    // spoiler
+  k.box(0.5, 0.8, 2.6, TRIM, 8.1, 3, 0);
 }], { tints: PAINTS });
 
 registerItem('sedan', { r: 9.8, h: 8, label: 'Car' }, [k => {
@@ -138,12 +161,14 @@ registerItem('sedan', { r: 9.8, h: 8, label: 'Car' }, [k => {
   side(k, [[-8.9, 2], [8.9, 2], [8.9, 3.4], [8.2, 4.2], [3.6, 4.8], [-8, 4.8], [-8.9, 4]], 7.6, 0xffffff, 0, { tint: true });
   cabin(k, 9.6, 7.2, 2.6, -1, 4.7, { taper: 0.76 });
   axles(k, [-5.5, 5.5], 4.1, 2);
-  lights(k, 8.8, -8.8, 2.6, 2.7, 1.7);
+  lights(k, 8.8, -8.8, 2.6, 2.7, 1.8);
   if (k.lite) return;
-  k.box(3.6, 0.25, 4.6, 0xd8d8d8, 6, 4.4, 0, { rz: -0.13, tint: true });     // bonnet panel
-  k.box(2.4, 0.25, 5.2, 0xd8d8d8, -7, 4.7, 0, { tint: true });               // boot lid
-  k.box(0.8, 0.7, 9.2, 0xffffff, 3, 4.6, 0, { tint: true });
-  k.box(0.5, 0.8, 2.6, CHROME, 8.9, 2.6, 0);
+  carTrim(k, { xs: [-5.5, 5.5], half: 3.8, r: 2, front: 9, back: -9, mirrorX: 3.2, mirrorY: 4.5 });
+  k.box(4, 0.35, 4.4, 0xe2e2e2, 5.9, 4.35, 0, { rz: -0.13, tint: true });    // bonnet panel
+  k.box(2.2, 0.35, 5.4, 0xe2e2e2, -7, 4.65, 0, { tint: true });              // boot lid
+  for (const z of [-2.2, 2.2]) k.box(6.4, 0.6, 0.45, CHROME, -1, 7.9, z);   // roof rails
+  k.box(16.6, 0.5, 7.9, CHROME, 0, 3.1, 0);                                  // side trim
+  k.box(0.5, 0.9, 2.8, TRIM, 8.9, 2.7, 0);
 }], { tints: PAINTS });
 
 registerItem('taxi', { r: 9.8, h: 9, label: 'Taxi' }, [k => {
@@ -162,7 +187,7 @@ registerItem('taxi', { r: 9.8, h: 9, label: 'Taxi' }, [k => {
 }]);
 
 registerItem('suv', { r: 9.8, h: 10, label: 'Off-roader' }, [k => {
-  k.box(17.6, 1.6, 7.7, TRIM, 0, 1.3, 0, { bevel: 0.4 });
+  k.box(17.6, 1.6, 7.5, TRIM, 0, 1.3, 0, { bevel: 0.4 });
   side(k, [[-8.4, 2.5], [8.6, 2.5], [8.6, 5], [7.9, 5.8], [3.8, 6.2], [-8.4, 6.2]], 7.7, 0xffffff, 0, { tint: true });
   cabin(k, 12, 7.4, 2.6, -2.2, 6.1, { taper: 0.88 });
   axles(k, [-5.2, 5.4], 4.3, 2.3);
@@ -193,7 +218,7 @@ registerItem('police', { r: 9.8, h: 9, label: 'Police car' }, [k => {
 }]);
 
 const pickup = load => k => {
-  k.box(17.8, 1.5, 7.4, TRIM, 0, 1.2, 0, { bevel: 0.4 });
+  k.box(17.8, 1.5, 7.2, TRIM, 0, 1.2, 0, { bevel: 0.4 });
   side(k, [[-1, 2.4], [9, 2.4], [9, 4.3], [8.3, 5.1], [5, 5.5], [-1, 5.5]], 7.6, 0xffffff, 0, { tint: true });
   cabin(k, 6.6, 7.2, 2.7, 1.6, 5.4, { taper: 0.82 });
   k.box(8.2, 1, 7.4, 0x5a4634, -5, 2.4, 0);                                   // bed
@@ -218,7 +243,7 @@ registerItem('pickup', { r: 9.9, h: 9, label: 'Pickup' }, [pickup(true), pickup(
 // ---- Bigger vehicles -------------------------------------------------------------
 registerItem('icecreamvan', { r: 12, h: 13, label: 'Ice cream van' }, [k => {
   const PINK = 0xf27ba5, MINT = 0x8fd8c4;
-  k.box(21.6, 1.4, 8.4, TRIM, 0, 1.1, 0, { bevel: 0.4 });
+  k.box(21, 1.4, 8.2, TRIM, 0, 1.1, 0, { bevel: 0.4 });
   k.box(15.6, 3.2, 8.8, PINK, -2.9, 2.2, 0, { bevel: 0 });
   k.box(15.6, 3, 8.8, 0xfff6e6, -2.9, 5.4, 0, { bevel: 0.8 });
   side(k, [[4.8, 2.2], [10.8, 2.2], [10.8, 4.4], [10, 5.4], [7.8, 5.8], [4.8, 5.8]], 8.4, PINK);
@@ -235,23 +260,27 @@ registerItem('icecreamvan', { r: 12, h: 13, label: 'Ice cream van' }, [k => {
   k.ball(0.8, TAIL, 3.2, 9.6, 0, { seg: 5 });
   awning(k, 7, 1.6, PINK, -4, 6.8, 4.4, 5);
   k.box(6.8, 0.4, 1, WHITE, -4, 4.3, 4.8);
-  k.box(15.8, 0.7, 9, MINT, -2.9, 5.1, 0);
+  k.box(15.8, 0.7, 9, MINT, -2.9, 5.2, 0);
 }], {});
 
 registerItem('van', { r: 12.5, h: 13, label: 'Delivery van' }, [k => {
-  k.box(22.8, 1.5, 8.6, TRIM, 0, 1.2, 0, { bevel: 0.4 });
+  k.box(22.4, 1.5, 8.4, TRIM, 0, 1.2, 0, { bevel: 0.4 });
   k.box(15.4, 9.4, 9.2, 0xffffff, -3.7, 2.4, 0, { bevel: 0.8, tint: true });
   side(k, [[4, 2.4], [11.4, 2.4], [11.4, 5], [10.6, 6], [8.6, 6.4], [4, 6.4]], 8.6, 0xffffff, 0, { tint: true });
   side(k, [[4, 6.3], [9.2, 6.3], [7.4, 9.8], [4, 9.8]], 8, GLASS);
   k.box(3.4, 0.7, 8, 0xffffff, 5.7, 9.6, 0, { bevel: 0.3, tint: true });
-  axles(k, [-7, 7.2], 4.6, 2.2);
+  axles(k, [-7, 7.2], 4.75, 2.2);
   lights(k, 11.3, -11.5, 3, 3.2, 1.7);
-  // a parcel on the roof, so it reads as a delivery van from above
-  k.box(5.6, 1.1, 5, 0xc98f52, -4.4, 11.6, 0, { bevel: 0.2 });
+  // parcels strapped to the roof, so it reads as a delivery van from above
+  k.box(5.6, 1.2, 5, 0xc98f52, -6.4, 11.6, 0.8, { bevel: 0.2, ry: 0.06 });
   if (k.lite) return;
-  k.box(5.7, 1.15, 1, WHITE, -4.4, 11.62, 0); k.box(1, 1.15, 5.1, WHITE, -4.4, 11.62, 0);
-  k.box(12, 1.5, 9.4, WHITE, -4, 5.4, 0);
-  k.box(3, 3, 9.45, 0xc98f52, -4, 4.7, 0); k.box(0.7, 3, 9.5, WHITE, -4, 4.7, 0);
+  k.box(3.8, 0.9, 3.4, 0xb5793e, -1.2, 11.6, -1.3, { bevel: 0.2, ry: -0.1 });
+  k.box(0.9, 1.25, 5.05, 0xe8c08a, -6.4, 11.62, 0.8, { ry: 0.06 });          // tape
+  k.box(0.7, 0.95, 3.45, 0xe8c08a, -1.2, 11.62, -1.3, { ry: -0.1 });
+  k.box(1.5, 0.2, 1, WHITE, -7.8, 12.75, 2.1, { ry: 0.06 });                 // label
+  // three speed stripes and a parcel on the side
+  [[9.4, 9], [7.4, 7.6], [5.4, 6.2]].forEach(([w, y]) => k.box(w, 0.8, 9.4, WHITE, -11 + w / 2, y, 0));
+  k.box(3.8, 3.4, 9.45, 0xc98f52, 0.6, 5.9, 0); k.box(3.8, 0.7, 9.5, 0xe8c08a, 0.6, 7.9, 0);
   k.box(0.8, 1.6, 10.4, TRIM, 7.6, 6.4, 0);
   k.box(0.3, 7.6, 0.4, TRIM, -11.5, 3, 0);
 }], { tints: [0xe8743b, 0x2f6fc4, 0x2f9c95, 0xd8433a, 0x7a4fb5, 0x3f7d4a] });
@@ -267,7 +296,7 @@ registerItem('digger', { r: 12, h: 14, label: 'Digger' }, [k => {
   }
   k.cyl(3, 3, 1.2, DK, -1.6, 3, 0, { seg: 10 });
   k.box(12, 3.4, 9, Y, -2.6, 4.2, 0, { bevel: 0.7 });
-  k.box(3, 3.2, 8.6, DK, -8, 4.4, 0, { bevel: 0.6 });                          // counterweight
+  k.box(3, 3.5, 8.6, DK, -8, 4.4, 0, { bevel: 0.6 });                          // counterweight
   k.box(4.8, 5.2, 4.2, GLASS, 0.4, 7.5, 2.2, { taper: 0.9 });                  // cab
   k.box(5.2, 1, 4.7, Y, 0.4, 12.2, 2.2, { bevel: 0.35 });
   // boom up, stick down, bucket
@@ -284,7 +313,7 @@ registerItem('digger', { r: 12, h: 14, label: 'Digger' }, [k => {
 registerItem('firetruck', { r: 16, h: 14, label: 'Fire truck' }, [k => {
   const RED = 0xd42f27;
   k.box(29.6, 1.7, 9.8, TRIM, 0, 1.4, 0);
-  k.box(20.4, 7, 10.2, RED, -4.6, 2.8, 0, { bevel: 0.6 });
+  k.box(20.8, 7, 10.2, RED, -4.6, 2.8, 0, { bevel: 0.6 });
   side(k, [[6, 2.8], [15, 2.8], [15, 6.4], [13.8, 10.4], [6, 10.4]], 10.2, RED);
   side(k, [[8, 6.6], [15.1, 6.6], [14.1, 9.6], [8, 9.6]], 9.6, GLASS);
   k.box(3, 3.4, 10.3, GLASS, 9.1, 6.4, 0);
@@ -333,36 +362,36 @@ registerItem('container', { r: 11.5, h: 10, label: 'Shipping container' }, [k =>
   k.box(1.2, 2.7, 9.75, MUSTARD, -5.6, 4.95, 0);
 }], { tints: [0xd8433a, 0x2f6fc4, 0x2f9c95, 0xe8743b, 0x3f7d4a, 0xe8ae3c] });
 
-registerItem('kiosk', { r: 10.5, h: 14, label: 'Kiosk' }, [k => {
-  k.cyl(7.4, 7.6, 1, STONE, 0, 0, 0, { seg: 8 });
-  k.cyl(6.2, 6.2, 8, 0x2a6b5e, 0, 0.8, 0, { seg: 8 });
-  k.cyl(9.6, 10, 0.9, WHITE, 0, 8.4, 0, { seg: 8 });
-  k.cyl(6.6, 9.6, 1.5, 0xe05a3a, 0, 9.2, 0, { seg: 8 });                       // ringed roof
-  k.cyl(3.6, 6.6, 1.5, WHITE, 0, 10.7, 0, { seg: 8 });
-  k.cyl(0.8, 3.6, 1.2, 0xe05a3a, 0, 12.2, 0, { seg: 8 });
-  k.ball(0.7, MUSTARD, 0, 12.7, 0, { seg: 5 });
-  k.box(8, 3.6, 1, 0x1f2b33, 0, 4.2, 5.6);
-  k.box(9.6, 0.7, 2.6, WOOD, 0, 3.7, 6.7);
+/** Round kiosk: a small ringed roof, with the counter reaching out from under it. */
+function kiosk(k, wall, roof, knob) {
+  k.cyl(8.6, 8.8, 0.8, STONE, 0, 0, -0.6, { seg: 8 });
+  k.cyl(5.8, 5.8, 8, wall, 0, 0.8, -1.6, { seg: 8 });
+  if (!k.lite) k.cyl(7.6, 7.9, 0.8, WHITE, 0, 8.6, -2, { seg: 8 });
+  k.cyl(4.9, 7.6, 2, roof, 0, 9.3, -2, { seg: 8 });
+  k.cyl(2.4, 4.9, 1.5, WHITE, 0, 11.2, -2, { seg: 8 });
+  k.cyl(0.5, 2.4, 1.2, roof, 0, 12.6, -2, { seg: 8 });
+  k.box(7.6, 3.4, 1, 0x1f2b33, 0, 4.8, 3.5);
+  k.box(11.4, 3.8, 3.6, wall, 0, 0.8, 5.8);
+  k.box(12.2, 0.7, 4.6, 0xb9824a, 0, 4.6, 6);
   if (k.lite) return;
-  const mags = [0xd8433a, MUSTARD, 0x2f6fc4, WHITE, TEAL];
-  mags.forEach((c, i) => k.box(1.4, 1.9, 0.4, c, -3.4 + i * 1.7, 4.4, 7, { rx: -0.35 }));
-  k.box(4.6, 5, 1.6, WOOD, -6.4, 0.8, 4.4, { ry: -0.8 });
-  mags.slice(0, 3).forEach((c, i) => k.box(1.2, 1.6, 0.5, c, -7.6 + i * 1.1, 3.4, 4.4 + i * 1.1, { ry: -0.8 }));
-}, k => {
-  k.cyl(7.4, 7.6, 1, STONE, 0, 0, 0, { seg: 8 });
-  k.cyl(6.2, 6.2, 8, CREAM, 0, 0.8, 0, { seg: 8 });
-  k.cyl(9.6, 10, 0.9, WHITE, 0, 8.4, 0, { seg: 8 });
-  k.cyl(6.6, 9.6, 1.5, TEAL, 0, 9.2, 0, { seg: 8 });
-  k.cyl(3.6, 6.6, 1.5, WHITE, 0, 10.7, 0, { seg: 8 });
-  k.cyl(0.8, 3.6, 1.2, TEAL, 0, 12.2, 0, { seg: 8 });
-  k.ball(0.7, 0xd8433a, 0, 12.7, 0, { seg: 5 });
-  k.box(8, 3.6, 1, 0x1f2b33, 0, 4.2, 5.6);
-  k.box(9.6, 0.7, 2.6, WOOD, 0, 3.7, 6.7);
-  if (k.lite) return;
-  for (const [x, c] of [[-3, 0xf08fb0], [-1, 0xd8433a], [1, MUSTARD], [3, 0x9b5ad6]]) {   // flower stall
-    k.cyl(0.9, 0.6, 1.6, 0xb9c0c8, x, 4.4, 7, { seg: 5 }); k.ball(1.1, c, x, 5.5, 7, { seg: 5 });
-  }
-  for (const s of [-1, 1]) { k.cyl(1.4, 1, 2.4, TERRA, s * 6.6, 0.8, 4.4, { seg: 6 }); k.ball(1.8, LEAF, s * 6.6, 2.8, 4.4, { seg: 7 }); }
+  k.ball(0.7, knob, 0, 13.2, -2, { seg: 5 });
+  for (let i = 0; i < 5; i++) k.box(2.1, 2.6, 0.3, i % 2 ? WHITE : roof, -4.4 + i * 2.2, 1.4, 7.6);
+}
+registerItem('kiosk', { r: 10.5, h: 14, label: 'Kiosk' }, [k => {            // papers and magazines
+  kiosk(k, 0x2a6b5e, 0xe05a3a, MUSTARD);
+  if (k.lite) { k.box(9.4, 1, 2.6, WHITE, 0, 5.2, 6.4); return; }
+  const mags = [0xd8433a, MUSTARD, 0x2f6fc4, 0xf08fb0, TEAL];
+  mags.forEach((c, i) => {
+    k.box(1.7, 0.5, 2.1, WHITE, -4.4 + i * 2.2, 5.2, 7); k.box(1.7, 0.2, 2.1, c, -4.4 + i * 2.2, 5.65, 7);
+    k.box(1.7, 2.4, 0.4, mags[(i + 2) % 5], -4.4 + i * 2.2, 5.2, 5, { rx: -0.45 });
+  });
+}, k => {                                                                      // flowers
+  kiosk(k, CREAM, TEAL, 0xd8433a);
+  if (k.lite) { k.box(9.4, 1.8, 2.6, 0xe0608f, 0, 5.2, 6.4); return; }
+  [[-4, 0xe0608f], [-1.3, 0xd8433a], [1.4, MUSTARD], [4.1, 0x9b5ad6]].forEach(([x, c]) => {
+    k.cyl(1, 0.7, 1.5, 0xb9c0c8, x, 5.2, 6.4, { seg: 6 }); k.ball(1.35, c, x, 6.2, 6.4, { seg: 6 });
+  });
+  for (const s of [-1, 1]) { k.cyl(1.3, 0.9, 2, TERRA, s * 7.4, 0.6, 3.6, { seg: 6 }); k.ball(1.6, LEAF, s * 7.4, 2.2, 3.6, { seg: 6 }); }
 }]);
 
 // ---- Homes -----------------------------------------------------------------------
@@ -414,7 +443,7 @@ const lHouse = c => k => {
   k.cyl(1.9, 1.9, 0.5, WHITE, 4, 17, 8.6, { rx: HALF_PI, seg: 8 }); k.cyl(1.4, 1.4, 0.6, PANE, 4, 17, 8.7, { rx: HALF_PI, seg: 8 });        // round attic window
   k.box(7, 0.3, 3.6, 0xb0a998, -7.4, 0, 8.4);                                    // drive
   k.ball(1.6, LEAF, -2.6, 0, 8.4, { seg: 7 }); k.ball(1.4, 0x64b04a, 8.4, 0, 9.6, { seg: 7 });
-  k.box(2.6, 0.4, 2.6, PANE, -7.4, 11.4, 3.8, { rx: 0.7 });                    // skylight
+  k.box(2.6, 0.5, 2.6, PANE, -7.4, 11.6, 3.9, { rx: 0.7 });                    // skylight
 };
 registerItem('houseb', { r: 15, h: 27, label: 'Family house' }, [
   lHouse({ wall: 0xd98a4e, wall2: CREAM, roof: 0x4b5a6e, roof2: 0x3a4659, brick: BRICK, door: MUSTARD }),
@@ -543,7 +572,7 @@ registerItem('townhouse', { r: 12, h: 38, label: 'Townhouse' }, [k => {       //
 /** Shop front: big window, door and a striped awning. */
 function shopFront(k, w, z, awnColor, doorX, doorColor, n) {
   const winW = w - 7.4, wx = doorX < 0 ? 3 : -3;
-  k.box(w + 0.4, 1.8, 0.8, STONE, 0, 0, z);
+  k.box(w + 0.4, 1.8, 0.7, STONE, 0, 0, z);
   k.panes('s', { w: winW, h: 5.8, cols: 3, rows: 1, gap: 0.6, frame: WHITE, color: 0x8fc8dc, lit: 0.4 }, wx, 2, z + 0.4);
   door(k, doorX, z + 0.1, doorColor, 7.4);
   awning(k, w, 4, awnColor, 0, 8, z, n || 8);

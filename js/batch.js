@@ -8,6 +8,11 @@
 const SHADOW_SLOPE = { x: 0.62, z: 0.2 };          // how far a shadow reaches per unit of height
 const SHADOW_COLOR = 0x101a3a, SHADOW_ALPHA = 0.3;
 const CLUTTER_KEEP_LITE = 0.6;     // share of clutter kept in Performance mode
+// Smaller than this share of the camera's height is a speck: not drawn. A small
+// thing seen from far up loses its shadow a little earlier.
+const SPECK = { perf: 0.015, mobile: 0.0125, desktop: 0.011 };
+const SHADOW_SPECK = 1.8;
+const LITE_PX = 8;                 // items under this radius on screen use the cheap shape
 const CLEAR_HEIGHT = 14;           // only taller things can hide the hole
 const CLEAR_STUB = 3;              // how much stays above ground when one sinks away
 const CLEAR_IN = 9, CLEAR_OUT = 5; // how fast it sinks and comes back
@@ -39,7 +44,8 @@ const SHADOW_MAT = new THREE.ShaderMaterial({
   fragmentShader: `
     uniform vec3 color; uniform float alpha;
     void main() { gl_FragColor = vec4(color, alpha); }`,
-  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  // Faces turned to the sun cover the whole outline once; the others add nothing
+  transparent: true, depthWrite: false, side: THREE.FrontSide,
   polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
 });
 // Only on open ground, and once per pixel: the first shadow marks the pixel, so
@@ -81,7 +87,7 @@ function batchAdd(o, item, variant, tintHex) {
     _batches.push(b);
   }
   o.batched = true;
-  o.tint = tintHex === undefined ? null : hexToLinear(tintHex);
+  o.tint = tintHex === undefined ? null : litColor(hexToLinear(tintHex));
   o._sink = 0;
   o._top = o.baseY + o.h;
   o._reach = Math.hypot(o.r, o.h / 2) + (GFX.lowEnd ? 0 : o.h * 0.35);
@@ -111,6 +117,7 @@ function _buildBatches() {
     if (o.stackId) tops.set(o.stackId, Math.max(tops.get(o.stackId) || 0, o.baseY + o.h));
   for (const b of _batches) {
     const n = b.list.length;
+    b.far = false;
     b.solid = _instanced(kitGeometry(b.item, b.variant, kind), KIT_MAT, n);
     const colors = new Float32Array(n * 3).fill(1);
     b.solid.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
@@ -163,7 +170,10 @@ function batchDraw(dt) {
     _bPlanes[i * 4 + 2] = p.normal.z; _bPlanes[i * 4 + 3] = p.constant;
   }
   const free = !player || (currentLevel && currentLevel.freeCam);
-  const smallest = free ? 0 : camera.position.y * 0.011;   // smaller than this is a speck
+  const smallest = free ? 0 : camera.position.y *
+    (GFX.lowEnd ? SPECK.perf : GFX.mobile ? SPECK.mobile : SPECK.desktop);
+  const pxPerUnit = free ? Infinity : FRAME.h / (2 * Math.tan(camera.fov * Math.PI / 360) *
+    camera.position.distanceTo(player.wall.position));
   _sight.on = !free;
   if (_sight.on) {
     const cx = camera.position.x - player.x, cz = camera.position.z - player.z;
@@ -171,7 +181,8 @@ function batchDraw(dt) {
     _sight.x = player.x; _sight.z = player.z; _sight.ux = cx / d; _sight.uz = cz / d;
     _sight.d = d; _sight.y = camera.position.y; _sight.r = player.r;
   }
-  const shx = SHADOW_SLOPE.x * 0.5, shz = SHADOW_SLOPE.z * 0.5;
+  const lean = GFX.lowEnd ? 0 : 0.5;               // the middle of item and shadow together
+  const shx = SHADOW_SLOPE.x * lean, shz = SHADOW_SLOPE.z * lean;
   const kIn = 1 - Math.exp(-CLEAR_IN * dt), kOut = 1 - Math.exp(-CLEAR_OUT * dt);
   const blobM = _blobs ? _blobs.instanceMatrix.array : null;
   let blobN = 0, drawn = 0;
@@ -179,6 +190,16 @@ function batchDraw(dt) {
   for (let bi = 0; bi < _batches.length; bi++) {
     const b = _batches[bi], list = b.list;
     const out = b.solid.instanceMatrix.array, col = b.solid.instanceColor.array;
+    // Every copy has the same size, so size is judged once
+    const seenSize = Math.max(b.item.stats.r, b.item.stats.h * 0.45);
+    const speck = seenSize < smallest, shaded = seenSize >= smallest * SHADOW_SPECK;
+    if (!GFX.lowEnd) {                             // with some slack, so it never flickers
+      const px = seenSize * pxPerUnit;
+      if (b.far ? px > LITE_PX * 1.1 : px < LITE_PX) {
+        b.far = !b.far;
+        b.solid.geometry = kitGeometry(b.item, b.variant, b.far ? 'lite' : 'full');
+      }
+    }
     let n = 0;
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
@@ -198,7 +219,7 @@ function batchDraw(dt) {
       }
 
       if (!moving) {
-        if (Math.max(o.r, o.h * 0.45) < smallest) continue;
+        if (speck) continue;
         const x = mesh.position.x + o.h * shx, y = mesh.position.y + o.h * 0.5, z = mesh.position.z + o.h * shz;
         const reach = -o._reach;
         let seen = true;
@@ -217,7 +238,7 @@ function batchDraw(dt) {
         else col[c] = col[c + 1] = col[c + 2] = 1;
       }
       n++;
-      if (blobM && !moving && o.baseY < 0.5) {
+      if (blobM && shaded && !moving && o.baseY < 0.5) {
         const q = blobN * 16;
         blobM.fill(0, q, q + 16);
         blobM[q] = blobM[q + 5] = blobM[q + 10] = o.r;
@@ -227,7 +248,7 @@ function batchDraw(dt) {
     }
     b.solid.count = n;
     b.solid.visible = n > 0;
-    if (b.shadow) { b.shadow.count = n; b.shadow.visible = n > 0; }
+    if (b.shadow) { b.shadow.count = n; b.shadow.visible = n > 0 && shaded; }
     if (n) {
       const im = b.solid.instanceMatrix;
       im.updateRange.count = n * 16; im.needsUpdate = true;

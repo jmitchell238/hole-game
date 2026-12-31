@@ -3,7 +3,18 @@
 // Native Metal (Minecraft) ≠ WebGL in a browser tab — we still have zero excuse to
 // thrash the GPU with rebuilds, fog, shadows, or 2× resolution.
 
-const renderer = new THREE.WebGLRenderer({
+/** The 3D renderer, or a stand-in that draws nothing where the browser has no
+ *  3D: the menus still work then, and main.js says why Play does not. */
+let has3d = true;
+function makeRenderer(opts) {
+  try { return new THREE.WebGLRenderer(opts); } catch (_) {
+    has3d = false;
+    const nothing = () => {};
+    return { domElement: document.createElement('canvas'), shadowMap: {},
+      setPixelRatio: nothing, setSize: nothing, render: nothing };
+  }
+}
+const renderer = makeRenderer({
   antialias: GFX.antialias,
   powerPreference: 'high-performance',
   alpha: false,

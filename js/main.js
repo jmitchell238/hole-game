@@ -305,6 +305,7 @@ function togglePause() {
 }
 
 function start() {
+  if (!has3d) return;
   const forced = SAVE.debug && selectedLevelId;
   init(LEVELS[forced ? selectedLevelId : pick(playableLevelIds(LEVELS))]);
   dragging = false;
@@ -367,6 +368,11 @@ function loop(now) {
   render(dt);
   updateHud(false);
   requestAnimationFrame(loop);
+}
+
+if (!has3d) {                      // say so instead of a Play button that does nothing
+  document.getElementById('noGl').classList.remove('hidden');
+  for (const id of ['startBtn', 'playText']) document.getElementById(id).classList.add('hidden');
 }
 
 buildLevelSelect();

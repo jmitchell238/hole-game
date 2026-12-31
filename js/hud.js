@@ -87,7 +87,14 @@ function updateThreat() {
   // World x runs right and z runs down the screen; 5 degree steps are plenty
   if (h) hudSet('threatAngle',
     Math.round(Math.atan2(h.z - player.z, h.x - player.x) * 36 / Math.PI) * 5,
-    deg => { _hud.threat.firstElementChild.style.transform = `rotate(${deg}deg)`; });
+    deg => {
+      _hud.threat.firstElementChild.style.transform = `rotate(${deg}deg)`;
+      // The glow sits where that direction meets the edge of the screen
+      const x = Math.cos(deg * Math.PI / 180), y = Math.sin(deg * Math.PI / 180);
+      const f = 50 / Math.max(Math.abs(x), Math.abs(y));
+      _hud.threat.style.setProperty('--tx', (50 + x * f).toFixed(1) + '%');
+      _hud.threat.style.setProperty('--ty', (50 + y * f).toFixed(1) + '%');
+    });
 }
 
 /** Clear everything that belongs to one match. */
