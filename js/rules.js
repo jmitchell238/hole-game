@@ -364,6 +364,7 @@ function update(dt) {
     }
     moveHole(h, dt);
   }
+  trafficUpdate(dt);
 
   // Ground update API seam (implementation in engine.js).
   refreshGround(false);

@@ -18,6 +18,7 @@ function init(level) {
   level.generate();          // roll this match's random layout
   buildGround(level);
   level.populate(addProp);
+  trafficStart(level, addProp);
   levelTotal = objects.length;
   player = makeHole(level.playerSpawn[0], level.playerSpawn[1], 'You', true);
   holes.push(player);
