@@ -356,7 +356,7 @@ const ZONES = {
     pile(b, 'crate', -16, -88, 3, 2, 6.4); pile(b, 'drum', -14, -58, 3, 2, 5); pile(b, 'crate', 32, 52, 2, 3, 6.4); pile(b, 'drum', 96, 26, 2, 2, 5);
     each(b, 'cone2', [[-98, 20], [-76, 19], [-54, 18], [-32, 16], [48, -26], [62, -26]]);
     group(b, 0, 20, ['walker', 'walker', 'walker']); group(b, 50, -40, ['walker', 'walker']); group(b, 84, 40, ['walker', 'pup']);
-    b.put('kiosk', -6, 44, S); b.put('kiosk', 4, 70, S); b.put('billboard', -8, 97, S); b.put('streetsign', 98, 14);
+    b.put('container', -6, 44, E, { t: 2 }); b.put('digger', 4, 70, 2.2); b.put('billboard', -8, 97, S); b.put('streetsign', 98, 14);
     each(b, 'motorbike', [[-98, 8]], 0); each(b, 'shrub', [[-60, 97]]); each(b, 'treepine', [[50, 96], [-32, 96]]);
     each(b, 'lamp', [[-30, -98], [50, -98], [-100, -36]]);
   },
@@ -558,7 +558,7 @@ function planCity(rng) {
     const busy = KERB_BUSY[q.zone] >= 0.7, laneLen = CITY_LANE * 8 - 30 * (4 - Math.PI);
     const cars = busy ? 4 : 2 + (rng() < 0.5), first = rng();
     for (let i = 0; i < cars; i++) {
-      const name = rng() < 0.42 ? pickOf(['van', 'citybus', 'van', 'firetruck']) : pickOf(CARS.concat(['taxi', 'police']));
+      const name = rng() < 0.42 ? pickOf(['van', 'citybus']) : pickOf(CARS.concat(['taxi', 'police']));
       movers.push({ name, loop: q.lane, s: (first + (i + (rng() - 0.5) * 0.4) / cars) * laneLen, speed: 26 });
     }
     const people = busy ? 7 : 5;
@@ -591,7 +591,11 @@ function planCity(rng) {
   }
 
   const edgeLen = CITY_EDGE_LANE * 8 - 34 * (4 - Math.PI);
-  for (let i = 0; i < 14; i++) movers.push({ name: i % 3 === 0 ? 'citybus' : i % 3 === 1 ? pickOf(['van', 'icecreamvan', 'firetruck']) : pickOf(CARS), loop: edge, s: (i + rng() * 0.5) * edgeLen / 14, speed: 32 });
+  for (let i = 0; i < 14; i++) movers.push({ name: i % 3 === 0 ? 'citybus' : i % 3 === 1 ? pickOf(i < 9 ? ['van', 'icecreamvan', 'van'] : ['van']) : pickOf(CARS), loop: edge, s: (i + rng() * 0.5) * edgeLen / 14, speed: 32 });
+
+  // A fire truck on the road is a rare sight: one of the vans is one, now and then two
+  const vans = movers.filter(m => m.name === 'van'), engines = rng() < 0.2 ? 2 : 1, pick = rng() * vans.length | 0;
+  for (let i = 0; i < engines && i < vans.length; i++) vans[(pick + i * (vans.length >> 1)) % vans.length].name = 'firetruck';
 
   // The player starts in the park, rivals on the street corners furthest away
   return {
