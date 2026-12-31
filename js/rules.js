@@ -256,7 +256,7 @@ function advanceFalling(ob, dt) {
     // Spawn popup for player only
     if (h.isPlayer) {
       const pts = Math.max(1, Math.round(ob.r));
-      spawnPopup(h, pts);
+      spawnPopup(h, pts, ob);
     }
   }
   // …but the object keeps tumbling down the pit, and is only removed
