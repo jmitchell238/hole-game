@@ -23,6 +23,15 @@ function hexToLinear(hex) {
   return c;
 }
 
+// The sun and sky together light a surface a little past full strength, so no
+// color starts brighter than this: white stays just under full white.
+const LIGHTEST = 0.82;
+/** A linear color, dimmed as a whole if it is too bright for the lights. */
+function litColor(rgb) {
+  const f = LIGHTEST / Math.max(LIGHTEST, rgb[0], rgb[1], rgb[2]);
+  return f < 1 ? rgb.map(v => v * f) : rgb;
+}
+
 // One material for every kit item. The tint only touches corners marked tint = 1.
 const KIT_MAT = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
 KIT_MAT.onBeforeCompile = shader => {
@@ -72,7 +81,7 @@ function makeKit(cfg) {
       pos.push(a.x + x, a.y + midY, a.z + z);
       a.set(N[i], N[i + 1], N[i + 2]).applyMatrix4(m);
       nrm.push(a.x, a.y, a.z);
-      const rgb = hexToLinear(C[i / 3]);
+      const rgb = t ? hexToLinear(C[i / 3]) : litColor(hexToLinear(C[i / 3]));
       col.push(rgb[0], rgb[1], rgb[2]); tnt.push(t);
     }
     return k;
@@ -260,12 +269,33 @@ function makeKit(cfg) {
         for (let j = 0; j < 3; j++)
           colors[i * 3 + j] = Math.min(65535, Math.round(col[i * 3 + j] * f * 65535));
       }
+      // Corners that are alike in every way are stored and worked out once. A
+      // shadow only has a shape, and faces that look down never add to it.
+      const seen = new Map(), index = [], keep = [];
+      const code = (list, j) => list.slice(j, j + 3).map(v => Math.round(v * 1e3)).join();
+      for (let i = 0; i < count; i++) {
+        const j = i * 3;
+        const t = (i - i % 3) * 3;             // where its triangle starts
+        if (shadow && Math.max(nrm[t + 1], nrm[t + 4], nrm[t + 7]) < -0.55) continue;
+        const key = shadow ? code(pos, j) :
+          [code(pos, j), code(nrm, j), colors[j], colors[j + 1], colors[j + 2], tnt[i]].join();
+        let at = seen.get(key);
+        if (at === undefined) { seen.set(key, at = keep.length); keep.push(i); }
+        index.push(at);
+      }
+      const pick = (from, size, Type) => {
+        const out = new Type(keep.length * size);
+        keep.forEach((i, n) => { for (let j = 0; j < size; j++) out[n * size + j] = from[i * size + j]; });
+        return out;
+      };
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
-      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nrm), 3));
-      g.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
-      g.setAttribute('tint', new THREE.BufferAttribute(new Float32Array(tnt), 1));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1));
+      g.setAttribute('position', new THREE.BufferAttribute(pick(pos, 3, Float32Array), 3));
       g.userData.shared = true;             // never disposed when one item is eaten
+      if (shadow) return g;
+      g.setAttribute('normal', new THREE.BufferAttribute(pick(nrm, 3, Float32Array), 3));
+      g.setAttribute('color', new THREE.BufferAttribute(pick(colors, 3, Uint16Array), 3, true));
+      g.setAttribute('tint', new THREE.BufferAttribute(pick(tnt, 1, Float32Array), 1));
       return g;
     },
   };

@@ -152,16 +152,23 @@ function paintTriangles(shapes) {
 
 /** The shapes as one flat mesh. Goes in the scene right after the plain ground. */
 function paintMesh(paint) {
-  const { xz, colors } = paintTriangles(paint.shapes), n = colors.length;
-  const pos = new Float32Array(n * 3), col = new Uint16Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    pos[i * 3] = xz[i * 2]; pos[i * 3 + 2] = xz[i * 2 + 1];
-    const c = hexToLinear(colors[i]);
-    for (let j = 0; j < 3; j++) col[i * 3 + j] = Math.round(c[j] * 65535);
+  const { xz, colors } = paintTriangles(paint.shapes);
+  // Corners that triangles of one color share are stored and worked out once
+  const pos = [], col = [], index = [], seen = new Map();
+  for (let i = 0; i < colors.length; i++) {
+    const x = xz[i * 2], z = xz[i * 2 + 1], key = x.toFixed(3) + ',' + z.toFixed(3) + ',' + colors[i];
+    let at = seen.get(key);
+    if (at === undefined) {
+      seen.set(key, at = pos.length / 3);
+      pos.push(x, 0, z);
+      for (const v of hexToLinear(colors[i])) col.push(Math.round(v * 65535));
+    }
+    index.push(at);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3, true));
+  g.setIndex(index);
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(col), 3, true));
   // Flat on flat: drawn in order without depth, and never over a hole
   const mesh = new THREE.Mesh(g, drawAtStencil(new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false, fog: false,

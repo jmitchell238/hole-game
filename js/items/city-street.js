@@ -40,9 +40,9 @@ function person(k, p) {
   const hr = p.head || 1.75;
   if (L) {
     box(1.7, 3.2, 2.6, p.pants, 0, 0, 0);
-    box(2.4, 3.4, 4.6, shirt.c, 0, 3, 0, { tint: shirt.t, taper: 0.85 });
-    ball(hr, p.skin, 0.15, 6.2, 0, { seg: 4 });
-    box(hr * 1.75, 1.7, hr * 1.9, p.hat || p.hair, -0.25, 6.2 + hr * 1.3, 0);
+    box(2.4, 3.4, 4.6, shirt.c, 0, 3, 0, { tint: shirt.t, taper: 0.8 });
+    box(hr * 1.6, hr * 1.7, hr * 1.6, p.skin, 0.2, 6.3, 0);
+    box(hr * 1.9, hr * 0.9, hr * 1.9, p.hat || p.hair, -0.25, 6.2 + hr * 1.25, 0, { taper: 0.75 });
     return;
   }
   // mid-step: one leg forward, the arms the other way
@@ -145,7 +145,8 @@ registerItem('ball', { r: 1.5, h: 3, label: 'Ball' }, [
     if (k.lite) return;
     const P = (rx, rz, x, y, z) => k.cyl(0.55, 0.55, 0.12, BLACK, x, y, z, { seg: 5, rx, rz });
     P(0, 0, 0, 2.9, 0); P(1.1, 0, 0, 2, 1.25); P(-1.1, 0, 0, 2, -1.25); P(0, -1.1, 1.25, 2, 0); P(0, 1.1, -1.25, 2, 0); },
-  k => { k.lathe([[0.1, 0], [0.95, 0.35], [1.42, 1]], SKY, 0, 0, 0, { seg: 9 });
+  k => { if (k.lite) { k.cyl(1.3, 0.7, 1.5, SKY, 0, 0, 0, { seg: 5 }); k.cyl(0.4, 1.4, 1.5, RED, 0, 1.5, 0, { seg: 5 }); return; }
+    k.lathe([[0.1, 0], [0.95, 0.35], [1.42, 1]], SKY, 0, 0, 0, { seg: 9 });
     k.lathe([[1.42, 0], [1.5, 0.5], [1.42, 1]], WHITE, 0, 1, 0, { seg: 9 });
     k.lathe([[1.42, 0], [0.95, 0.65], [0.02, 1]], RED, 0, 2, 0, { seg: 9 }); },
 ]);
@@ -224,15 +225,16 @@ registerItem('bin', { r: 2.3, h: 7, label: 'Trash can' }, [
 
 registerItem('postbox', { r: 2.3, h: 8, label: 'Mailbox' }, [
   k => { const L = k.lite, c = 0x2c62b8;          // barrel-topped box on legs
-    k.box(3.1, 4.2, 2.8, c, 0, 1.4, 0);
+    k.box(3, 4.2, 2.8, c, 0, 1.4, 0);
     k.cyl(1.4, 1.4, 3.1, c, 0, 4.1, 0, { rz: PI / 2, seg: L ? 6 : 12 });
     if (L) { k.box(2.4, 1.4, 2.2, IRON, 0, 0, 0); return; }
     for (const x of [-1.2, 1.2]) k.box(0.6, 1.5, 2.4, IRON, x, 0, 0);
     k.box(2.2, 0.8, 0.35, WHITE, 0, 5, 1.35, { rx: -0.5 }); k.box(1.4, 1.2, 0.2, MUSTARD, 0, 2.7, 1.42); },
-  k => { const L = k.lite, seg = L ? 6 : 9;       // round pillar box
+  k => { const seg = 9;                           // round pillar box
+    if (k.lite) { k.cyl(1.7, 1.75, 6.4, 0xd0321f, 0, 0, 0, { seg: 6 }); k.cyl(1.1, 2, 1.5, 0xe0503a, 0, 6.2, 0, { seg: 6 }); return; }
     k.cyl(1.75, 1.75, 0.8, BLACK, 0, 0, 0, { seg }); k.cyl(1.55, 1.55, 5.4, 0xd0321f, 0, 0.8, 0, { seg });
-    k.cyl(1.95, 1.95, 0.6, 0xe0503a, 0, 6.1, 0, { seg }); k.ball(1.8, 0xd0321f, 0, 6.2, 0, { seg: L ? 4 : 8, sy: 0.45 });
-    if (!L) k.box(1.7, 0.4, 0.4, BLACK, 0, 5, 1.4); },
+    k.cyl(1.95, 1.95, 0.6, 0xe0503a, 0, 6.1, 0, { seg }); k.ball(1.8, 0xd0321f, 0, 6.2, 0, { seg: 8, sy: 0.45 });
+    k.box(1.7, 0.4, 0.4, BLACK, 0, 5, 1.4); },
 ]);
 
 registerItem('newsbox', { r: 2.2, h: 6, label: 'News box' }, [k => {
@@ -246,13 +248,14 @@ registerItem('newsbox', { r: 2.2, h: 6, label: 'News box' }, [k => {
 
 registerItem('lamp', { r: 2.2, h: 26, label: 'Street lamp' }, [
   k => { const L = k.lite, c = 0x27504a;          // lantern
+    if (L) { k.box(1.3, 21, 1.3, c, 0, 0, 0); k.cyl(1.9, 1.2, 3.2, 0xffe08a, 0, 20.6, 0, { seg: 4 }); k.cyl(0, 2.6, 2, c, 0, 23.7, 0, { seg: 4 }); return; }
     k.cyl(1.2, 1.7, 1.6, c, 0, 0, 0, { seg: 6 }); k.cyl(0.5, 0.75, 19, c, 0, 1.4, 0, { seg: 5 });
-    k.cyl(1.7, 1, 3.2, 0xffe08a, 0, 20.6, 0, { seg: L ? 4 : 6 });
-    k.cyl(0.3, 2.15, 1.7, c, 0, 23.7, 0, { seg: L ? 4 : 6 });
-    if (!L) { k.cyl(1.2, 1.2, 0.5, c, 0, 20.1, 0, { seg: 6 }); k.ball(0.45, MUSTARD, 0, 25.2, 0, { seg: 4 }); } },
+    k.cyl(1.7, 1, 3.2, 0xffe08a, 0, 20.6, 0, { seg: 6 });
+    k.cyl(0.3, 2.15, 1.7, c, 0, 23.7, 0, { seg: 6 });
+    k.cyl(1.2, 1.2, 0.5, c, 0, 20.1, 0, { seg: 6 }); k.ball(0.45, MUSTARD, 0, 25.2, 0, { seg: 4 }); },
   k => { const L = k.lite, c = 0x3a4552;          // two globes
+    if (L) { k.box(1.2, 22.4, 1.2, c, 0, 0, 0); k.ball(1.8, 0xffeeb0, 0, 22, 0, { seg: 4 }); return; }
     k.cyl(1.1, 1.6, 1.4, c, 0, 0, 0, { seg: 6 }); k.cyl(0.45, 0.7, 22, c, 0, 1.2, 0, { seg: 5 });
-    if (L) { k.ball(1.7, 0xffeeb0, 0, 22, 0, { seg: 4 }); return; }
     k.box(2.6, 0.5, 0.5, c, 0, 20.4, 0);
     for (const x of [-1.1, 1.1]) { k.ball(1.1, 0xffeeb0, x, 20.8, 0, { seg: 6 }); }
     k.ball(1.25, 0xffeeb0, 0, 23, 0, { seg: 6 }); },
@@ -260,7 +263,8 @@ registerItem('lamp', { r: 2.2, h: 26, label: 'Street lamp' }, [
 
 registerItem('trafficlight', { r: 2.6, h: 22, label: 'Traffic light' }, [k => {
   const L = k.lite;
-  k.cyl(0.9, 1.3, 1.2, IRON, 0, 0, 0, { seg: 6 }); k.cyl(0.5, 0.6, 18, IRON, 0, 1, 0, { seg: 5 });
+  if (L) k.box(1.1, 19, 1.1, IRON, 0, 0, 0);
+  else { k.cyl(0.9, 1.3, 1.2, IRON, 0, 0, 0, { seg: 6 }); k.cyl(0.5, 0.6, 18, IRON, 0, 1, 0, { seg: 5 }); }
   k.box(2.5, 6.8, 2, 0xf0b62c, 0, 14.4, 0.9, L ? null : { bevel: 0.4 });
   if (L) { k.box(1.4, 1.6, 0.3, 0xff3b2a, 0, 18.8, 1.9); return; }
   k.box(3.2, 0.5, 2.8, 0x2b333c, 0, 21.2, 0.9);
@@ -278,7 +282,7 @@ function fruitCrate(k, y, a, b) {
 }
 registerItem('crate', { r: 2.8, h: 5, label: 'Crate' }, [
   k => { k.box(3.9, 4.6, 3.9, WOOD_L, 0, 0, 0);   // wooden box, banded
-    if (k.lite) { k.box(4.05, 0.9, 4.05, WOOD_D, 0, 3.7, 0); return; }
+    if (k.lite) { k.box(4.05, 0.9, 4.05, WOOD_D, 0, 3.8, 0); return; }
     k.box(4.2, 0.8, 4.2, WOOD, 0, 0, 0); k.box(4.2, 0.8, 4.2, WOOD, 0, 3.6, 0); k.box(4, 0.3, 0.8, WOOD_D, 0, 4.5, 0, { ry: PI / 4 }); k.box(4, 0.3, 0.8, WOOD_D, 0, 4.5, 0, { ry: -PI / 4 }); },
   k => { fruitCrate(k, 0, 0xe23b2c, 0xf08a24); if (!k.lite) k.box(1.4, 1.3, 0.2, CREAM, 0, 1.1, 1.95, { rx: 0.2 }); k.box(0.4, 4, 0.4, WOOD_D, -1.9, 0, -1.6); },
   k => { k.box(3.8, 2.4, 3.2, WOOD, 0, 0, 0, { ry: 0.25 }); if (!k.lite) k.box(3.9, 0.5, 3.3, WOOD_D, 0, 0.9, 0, { ry: 0.25 });
@@ -293,18 +297,21 @@ registerItem('planter', { r: 3, h: 5, label: 'Flower pot' }, [
     [[0, 3.6, 0, RED], [1.4, 3, 0.7, MUSTARD], [-1.2, 3, 1, RED], [-0.9, 3, -1.2, MUSTARD], [1, 3, -1.2, RED]].forEach(([x, y, z, c]) => k.ball(0.75, c, x, y, z, { seg: 4 })); },
   k => { const L = k.lite;                        // stone box, purple
     k.box(4.3, 2, 3.9, 0xd9d0bd, 0, 0, 0, { topColor: SOIL, bevel: 0.3 });
-    if (L) { k.box(3.4, 1.8, 3, VIOLET, 0, 2, 0); return; }
+    if (L) { k.box(1.9, 1.8, 3.2, VIOLET, -0.95, 2, 0, { taper: 0.7 }); k.box(1.9, 1.5, 3.2, LEAF_L, 0.95, 2, 0, { taper: 0.7 }); return; }
     [[-1.1, 1.8, 0.8, LEAF, 1.2], [1.1, 1.7, 0.7, VIOLET, 1.15], [-0.9, 1.7, -0.9, VIOLET, 1.1], [1, 1.8, -0.9, LEAF_L, 1.2], [0, 2.7, 0, 0xc79be8, 1.1]].forEach(([x, y, z, c, r]) => k.ball(r, c, x, y, z, { seg: 5 })); },
 ]);
 
 registerItem('scooter', { r: 3.2, h: 7, label: 'Scooter' }, [k => {
-  const L = k.lite, wh = (x) => k.cyl(1.15, 1.15, 0.9, BLACK, x, 0.7, 0, { rx: PI / 2, seg: L ? 5 : 8 });
+  const L = k.lite, wh = (x) => L ? k.box(1.9, 1.9, 0.9, BLACK, x, 0, 0) : k.cyl(1.15, 1.15, 0.9, BLACK, x, 0.7, 0, { rx: PI / 2, seg: 8 });
   wh(2); wh(-1.9);
+  if (L) {
+    k.box(4.6, 1.7, 1.8, 0xffffff, -0.6, 1.1, 0, { tint: true }); k.box(2.5, 1.4, 1.8, 0x5a3626, -1.6, 2.7, 0);
+    k.box(0.9, 4.4, 2, 0xffffff, 1.7, 1.4, 0, { tint: true, rz: 0.22 }); return;
+  }
   k.box(3.9, 0.7, 1.7, 0xffffff, 0, 1.1, 0, { tint: true });
-  k.box(2.7, 1.9, 2, 0xffffff, -1.6, 1.7, 0, L ? { tint: true } : { tint: true, bevel: 0.5 });
+  k.box(2.7, 1.9, 2, 0xffffff, -1.6, 1.7, 0, { tint: true, bevel: 0.5 });
   k.box(0.8, 4, 2, 0xffffff, 1.75, 1.5, 0, { tint: true, rz: 0.22 });
-  k.box(2.5, 0.7, 1.7, 0x5a3626, -1.6, 3.5, 0, L ? null : { bevel: 0.25 });
-  if (L) { k.box(0.6, 0.5, 3.6, BLACK, 1.3, 5.6, 0); return; }
+  k.box(2.5, 0.7, 1.7, 0x5a3626, -1.6, 3.5, 0, { bevel: 0.25 });
   k.box(0.6, 0.5, 4, BLACK, 1.3, 5.5, 0); k.box(0.3, 1.5, 1.6, 0xbfe4f0, 1.6, 5.4, 0, { rz: 0.3 }); k.box(0.5, 0.9, 0.9, 0xfff0b8, 2, 4.3, 0);
 }], { tints: [0x3fb0a4, 0xe8553c, 0xf4d35e, 0xf6f1e4, 0x74b3e0] });
 
@@ -358,9 +365,15 @@ registerItem('picnic', { r: 5.6, h: 5, label: 'Picnic table' }, [k => {
   k.cyl(0.8, 0.8, 0.2, SKY, -1.5, 4.25, 0.7, { seg: 7 }); k.ball(0.4, ORANGE, -1.5, 4.3, 0.7, { seg: 4 });
 }]);
 
-/** Heap of leaf balls: [r, color, x, y, z]. Fewer sides in lite. */
+/** Heap of leaf balls: [r, color, x, y, z, squash, extra]. Lite has fewer
+ *  sides and leaves out the extra ones. */
 function crown(k, list, seg) {
-  for (const [r, c, x, y, z, sy] of k.lite ? list.filter(l => !l[6]) : list) k.ball(r, c, x, y, z, { seg: k.lite ? 5 : seg, sy: sy || 1 });
+  for (const [r, c, x, y, z, sy] of k.lite ? list.filter(l => !l[6]) : list)
+    k.ball(k.lite ? r * 1.1 : r, c, x, y, z, { seg: k.lite ? (r > 5.5 ? 5 : 4) : seg, sy: sy || 1 });
+}
+function trunk(k, rTop, rBottom, h, color) {
+  if (k.lite) k.box(rBottom * 1.7, h, rBottom * 1.7, color, 0, 0, 0);
+  else k.cyl(rTop, rBottom, h, color, 0, 0, 0, { seg: 6 });
 }
 registerItem('shrub', { r: 5, h: 7, label: 'Bush' }, [
   k => { crown(k, [[3.5, LEAF_D, -1, 0, -0.6, 0.92], [2.8, LEAF, 2, -0.1, 0.9], [2.3, LEAF, -1.8, 0, 2.4], [2.2, LEAF_L, 0.2, 3, 0.2, 0.9]], 7);
@@ -371,14 +384,19 @@ registerItem('shrub', { r: 5, h: 7, label: 'Bush' }, [
 
 function flowerbed(k, cols, heart) {
   const L = k.lite;
-  k.cyl(5.5, 5.8, 0.9, 0xe2d8c3, 0, 0, 0, { seg: L ? 8 : 12, topColor: SOIL });
-  const n = L ? 4 : 8;
+  k.cyl(5.5, 5.8, 0.9, 0xe2d8c3, 0, 0, 0, { seg: L ? 6 : 12, topColor: SOIL });
+  if (L) {
+    for (const s of [-1, 1]) { k.box(3.4, 1.6, 3.4, cols[0], s * 2.7, 0.8, -1.4, { taper: 0.6 }); k.box(3.4, 1.6, 3.4, cols[1], s * 1.9, 0.8, 2.7, { taper: 0.6 }); }
+    k.box(2.4, 2, 2.4, heart, 0, 0.8, 0.2, { taper: 0.6 });
+    return;
+  }
+  const n = 8;
   for (let i = 0; i < n; i++) {
     const t = i / n * PI * 2;
-    k.ball(L ? 1.8 : 1.45, cols[i % cols.length], Math.sin(t) * 3.75, 0.45, Math.cos(t) * 3.75, { seg: L ? 4 : 5, sy: 0.75 });
+    k.ball(1.45, cols[i % cols.length], Math.sin(t) * 3.75, 0.45, Math.cos(t) * 3.75, { seg: 5, sy: 0.75 });
   }
-  if (!L) k.ball(2.3, LEAF, 0, 0.1, 0, { seg: 5, sy: 0.7 });
-  k.ball(1.4, heart, 0, L ? 0.4 : 1.5, 0, { seg: L ? 4 : 5, sy: 0.6 });
+  k.ball(2.3, LEAF, 0, 0.1, 0, { seg: 5, sy: 0.7 });
+  k.ball(1.4, heart, 0, 1.5, 0, { seg: 5, sy: 0.6 });
 }
 registerItem('flowerbed', { r: 6, h: 3, label: 'Flower bed' }, [
   k => flowerbed(k, [0xe8433a, 0xf6c933], WHITE), k => flowerbed(k, [0x8d5bd0, PINK], 0xf6c933), k => flowerbed(k, [0xf28a2c, 0xf7e9c8], RED)]);
@@ -472,21 +490,25 @@ function stall(k, a, b, goods) {
   k.box(12, 2.8, 4.2, WOOD, 0, 0, 2.3, L ? null : { topColor: WOOD_D });
   k.box(11.8, 9, 0.5, WOOD_D, 0, 0, -3.4);
   if (L) { k.box(11, 1, 3, goods[0], 0, 2.8, 2.6); return; }
-  for (const x of [-5.7, 5.7]) k.box(0.6, 9.6, 0.6, WOOD_D, x, 0, 2.3);
-  k.box(11.8, 0.9, 3.6, WOOD_L, 0, 2.6, 2.7, { rx: 0.2 });          // tray, tipped to the front
-  goods.forEach((c, i) => {
-    const x = -4.2 + i * 2.8;
-    k.ball(1.25, c, x, 2.7, 3.4, { seg: 5, sy: 0.8 }); if (i < 3) k.ball(1.2, goods[i + 1], x + 1.4, 3.2, 1.8, { seg: 5, sy: 0.8 });
+  for (const x of [-5.8, 5.8]) k.box(0.6, 9.6, 0.6, WOOD_D, x, 0, 2.3);
+  goods.forEach((c, i) => {                       // a crate of each, tipped to the front
+    const x = -4.35 + i * 2.9;
+    k.box(2.6, 1.3, 4.3, WOOD_L, x, 2.6, 2.6, { rx: 0.24, topColor: WOOD_D });
+    for (const [dx, z, y] of [[-0.6, 3.6, 3.1], [0.6, 3.1, 3.2], [-0.3, 1.8, 3.55]])
+      k.cyl(0.55, 0.9, 1.1, c, x + dx, y, z, { seg: 5, rx: 0.24 });
   });
+  k.box(3.4, 1.8, 0.3, WHITE, 0, 0.6, 4.5);                          // price board
 }
 
 registerItem('hedge', { r: 8, h: 6, label: 'Hedge' }, [k => {
   const L = k.lite;
   if (L) { k.box(14.6, 5, 4.2, LEAF_D, 0, 0, 0, { topColor: LEAF }); return; }
-  k.box(5.4, 4.9, 4.4, LEAF_D, -4.7, 0, 0.1, { bevel: 0.9, topColor: LEAF }); k.box(5.4, 5.4, 4.6, 0x43903a, 0, 0, -0.1, { bevel: 0.9, topColor: 0x5fae43 });
-  k.box(5.4, 4.8, 4.4, LEAF_D, 4.7, 0, 0.1, { bevel: 0.9, topColor: LEAF });
-  crown(k, [[1.5, LEAF_L, -3, 3.4, 0.7, 0.8], [1.3, LEAF_L, 3.3, 3.5, -0.6, 0.8], [1.3, 0x5fae43, 5.7, 3.1, 0.9, 0.9], [1.3, 0x5fae43, -6, 3.2, -0.7, 0.9]], 5);
-  for (const [x, y, z] of [[-5, 4, 2.2], [-1, 3, 2.3], [2, 4.2, 2.2], [5, 2.6, 2.3], [0.8, 5.4, 0.8]]) k.box(0.8, 0.8, 0.7, WHITE, x, y, z, { rz: 0.6 });
+  k.box(14.8, 0.8, 4.8, SOIL, 0, 0, 0);
+  k.box(14.2, 4.2, 4.2, LEAF_D, 0, 0.3, 0, { bevel: 0.8, topColor: LEAF });
+  [[-5.4, 3.1, LEAF], [-1.9, 3.4, 0x5fae43], [1.8, 3.1, LEAF], [5.4, 3.4, 0x5fae43]].forEach(([x, y, c]) =>
+    k.ball(2.2, c, x, y - 0.6, 0, { seg: 7, sy: 0.8 }));
+  for (const [x, y, z, c] of [[-6.1, 3.2, 2.1, PINK], [-3.6, 2.2, 2.2, WHITE], [-0.6, 3.3, 2.1, PINK], [2.4, 2.3, 2.2, WHITE], [5.3, 3.4, 2.1, PINK], [-4.6, 5.6, 0.9, WHITE], [1.4, 5.6, 0.8, PINK], [4.6, 5.9, 0.5, WHITE]])
+    k.box(0.85, 0.85, 0.7, c, x, y, z, { rz: 0.6 });
 }]);
 
 registerItem('busstop', { r: 8.5, h: 12, label: 'Bus stop' }, [k => {
@@ -523,12 +545,12 @@ function billboard(k, sky, sun, back, front) {
 
 // ---- Trees -------------------------------------------------------------------------
 registerItem('treeround', { r: 8.5, h: 30, label: 'Tree' }, [
-  k => { k.cyl(1.4, 2.1, 11, TRUNK, 0, 0, 0, { seg: 6 });
-    crown(k, [[7.2, LEAF_D, -0.6, 7.4, -0.4, 0.92], [4.8, LEAF, 2.7, 9.6, 2.2], [5.4, LEAF, -1.8, 14.6, 1.4], [4.7, LEAF_L, 1.4, 20, -0.4]], 7); },
-  k => { k.cyl(1.3, 2, 10, 0x8d6038, 0, 0, 0, { seg: 6 });
-    crown(k, [[6.4, 0x5b9c2c, -1.8, 8, 1, 0.9], [6, 0x6bb034, 2.2, 10.4, -1.2, 0.95], [5, 0x6bb034, -1, 15.8, 0.6], [3.9, 0x97cc4c, 0.8, 21.6, 0.4]], 7); },
-  k => { k.cyl(1.5, 2.2, 12, 0x74492c, 0, 0, 0, { seg: 6 });     // autumn-gold
-    crown(k, [[6.8, 0xd98324, 0.4, 8.2, 0.4, 0.9], [4.8, 0xe89c2c, -3, 12, 1.8], [5.2, 0xe89c2c, 1.8, 15, -1], [4.5, 0xf6c044, -0.4, 20.4, 0.8]], 7); },
+  k => { trunk(k, 1.4, 2.1, 11, TRUNK);
+    crown(k, [[7.2, LEAF_D, -0.6, 7.4, -0.4, 0.92], [4.8, LEAF, 2.7, 9.6, 2.2, 1, true], [5.4, LEAF, -1.8, 14.6, 1.4], [4.7, LEAF_L, 1.4, 20, -0.4]], 7); },
+  k => { trunk(k, 1.3, 2, 10, 0x8d6038);
+    crown(k, [[6.4, 0x5b9c2c, -1.8, 8, 1, 0.9], [6, 0x6bb034, 2.2, 10.4, -1.2, 0.95, true], [5, 0x6bb034, -1, 15.8, 0.6], [3.9, 0x97cc4c, 0.8, 21.6, 0.4]], 7); },
+  k => { trunk(k, 1.5, 2.2, 12, 0x74492c);     // autumn-gold
+    crown(k, [[6.8, 0xd98324, 0.4, 8.2, 0.4, 0.9], [4.8, 0xe89c2c, -3, 12, 1.8, 1, true], [5.2, 0xe89c2c, 1.8, 15, -1], [4.5, 0xf6c044, -0.4, 20.4, 0.8]], 7); },
 ]);
 
 function pine(k, tiers, a, b, tw) {
@@ -546,10 +568,10 @@ registerItem('treepine', { r: 7.5, h: 34, label: 'Pine tree' }, [
 ]);
 
 registerItem('treeblossom', { r: 8, h: 26, label: 'Blossom tree' }, [
-  k => { k.cyl(1.2, 1.9, 9, 0x6e4636, 0, 0, 0, { seg: 6 });
-    crown(k, [[6, PINK_D, -1.4, 7, 0.4, 0.88], [5, PINK, 2.8, 8.6, 1.6, 0.92], [4.8, PINK, -1.6, 13, -1], [4, PINK_L, 1, 17.4, 0.8]], 7); },
-  k => { k.cyl(1.2, 1.9, 9, 0x5f4034, 0, 0, 0, { seg: 6 });
-    crown(k, [[5.8, 0xe6a8c4, 1.4, 7.2, -0.6, 0.88], [5, 0xf7cddd, -2.8, 8.4, 1.6, 0.92], [4.6, 0xf7cddd, 1.6, 12.8, 1], [4.1, 0xfff0f2, -0.8, 17.4, -0.6]], 7); },
+  k => { trunk(k, 1.2, 1.9, 9, 0x6e4636);
+    crown(k, [[6, PINK_D, -1.4, 7, 0.4, 0.88], [5, 0xec7ba3, 2.8, 8.6, 1.6, 0.92, true], [4.8, 0xf08db0, -1.6, 13, -1], [4, 0xf7a3c0, 1, 17.4, 0.8]], 7); },
+  k => { trunk(k, 1.2, 1.9, 9, 0x5f4034);
+    crown(k, [[5.8, 0xcf6f9e, 1.4, 7.2, -0.6, 0.88], [5, 0xe58db4, -2.8, 8.4, 1.6, 0.92, true], [4.6, 0xeb9abd, 1.6, 12.8, 1], [4.1, 0xf5b2ce, -0.8, 17.4, -0.6]], 7); },
 ]);
 
 // ---- Park centrepieces ---------------------------------------------------------------

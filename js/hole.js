@@ -49,6 +49,36 @@ function customPitMaterial(hex) {
   return new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false });
 }
 
+/** The rim round a hole: a thin light lip inside, the hole's own color, and a
+ *  dark edge outside. One flat piece, so it costs the same as a plain ring.
+ *  band: width of the rim as a share of the radius; hex: the hole's color. */
+function rimGeometry(band, hex) {
+  const base = hexToLinear(hex);
+  const lip = base.map(v => v + (1 - v) * 0.6), edge = base.map(v => v * 0.34);
+  const strips = [[1 - band, 1 - band * 0.74, lip], [1 - band * 0.74, 1 + band * 0.1, base],
+    [1 + band * 0.1, 1 + band * 0.38, edge]];
+  const pos = [], col = [], index = [];
+  for (const [r0, r1, c] of strips) {
+    const at = pos.length / 3;
+    for (let i = 0; i <= HOLE_SEG; i++) {
+      const t = i / HOLE_SEG * Math.PI * 2, x = Math.cos(t), y = Math.sin(t);
+      pos.push(x * r0, y * r0, 0, x * r1, y * r1, 0);
+      col.push(...c, ...c);
+      if (i < HOLE_SEG) {
+        const k = at + i * 2;
+        index.push(k, k + 1, k + 3, k, k + 3, k + 2);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setIndex(index);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+/** Rim width for a hole: thinner as it grows, so it keeps its width on screen. */
+function rimBand(radius) { return 0.13 * clamp(30 / Math.max(radius, 1), 0.3, 1); }
+
 function makeHole(x, z, name, isPlayer) {
   // The player's hole wears the equipped Store cosmetics.
   let ringColor = 0xc0392b, tagColor = '#fff', pitMat = PIT_MAT, deco = null;
@@ -102,8 +132,8 @@ function makeHole(x, z, name, isPlayer) {
   mouth.renderOrder = -10;
 
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.88, 1.06, HOLE_SEG),
-    linearMat(new THREE.MeshBasicMaterial({ color: ringColor, fog: false })));
+    rimGeometry(rimBand(1), ringColor),
+    new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
   ring.rotation.x = -Math.PI / 2;
   ring.position.set(x, 0.22, z);
   holeLayer.add(mouth); scene.add(wall); scene.add(cap); scene.add(ring);
@@ -112,11 +142,11 @@ function makeHole(x, z, name, isPlayer) {
   let ghost = null;
   if (isPlayer && !GFX.lowEnd) {
     ghost = new THREE.Mesh(
-      new THREE.RingGeometry(0.88, 1.06, HOLE_SEG),
-      linearMat(new THREE.MeshBasicMaterial({
-        color: ringColor, transparent: true, opacity: 0.3,
+      ring.geometry,
+      new THREE.MeshBasicMaterial({
+        vertexColors: true, transparent: true, opacity: 0.3,
         depthTest: false, depthWrite: false, fog: false,
-      })));
+      }));
     ghost.rotation.x = -Math.PI / 2;
     ghost.position.set(x, 0.28, z);
     ghost.renderOrder = 999;
@@ -128,7 +158,7 @@ function makeHole(x, z, name, isPlayer) {
   tag.style.color = tagColor;
   document.getElementById('tags').appendChild(tag);
   const startR = (typeof currentLevel !== 'undefined' && currentLevel && currentLevel.startR) || SIZE_TIERS[0];
-  return { wall, cap, shades, mouth, ring, ghost, tag, deco, x, z, r: startR, trueR: startR, name, isPlayer,
+  return { wall, cap, shades, mouth, ring, ringColor, ghost, tag, deco, x, z, r: startR, trueR: startR, name, isPlayer,
     tx: x, tz: z, vx: 0, vz: 0, retarget: 0, _ringLv: 1, _ringJitter: Math.random() * 0.06,
     pulseT: 0, _pulseLv: sizeLevel(startR),
     customPit: pitMat === PIT_MAT ? null : pitMat };
@@ -136,6 +166,7 @@ function makeHole(x, z, name, isPlayer) {
 
 function removeHole(h) {
   scene.remove(h.wall); scene.remove(h.cap); scene.remove(h.ring);
+  h.ring.geometry.dispose(); h.ring.material.dispose();
   holeLayer.remove(h.mouth);
   h.mouth.material.dispose();
   for (const shade of h.shades) holeLayer.remove(shade);
@@ -143,7 +174,6 @@ function removeHole(h) {
   h.cap.material.dispose();
   if (h.ghost) {
     scene.remove(h.ghost);
-    if (h.ghost.geometry) h.ghost.geometry.dispose();
     if (h.ghost.material) h.ghost.material.dispose();
   }
   if (h.deco) {
@@ -219,11 +249,9 @@ function syncHole(h) {
   // Rebuild ring geometry when sizeLevel changes (not every frame)
   if (currentLv !== h._ringLv) {
     h._ringLv = currentLv;
-    if (h.ring.geometry) h.ring.geometry.dispose();
-    if (h.ghost && h.ghost.geometry) h.ghost.geometry.dispose();
-    const band = 0.12 * clamp(30 / Math.max(tierSize(h), 1), 0.3, 1);
-    h.ring.geometry = new THREE.RingGeometry(1 - band, 1 + band * 0.35, HOLE_SEG);
-    if (h.ghost) h.ghost.geometry = new THREE.RingGeometry(1 - band, 1 + band * 0.35, HOLE_SEG);
+    h.ring.geometry.dispose();
+    h.ring.geometry = rimGeometry(rimBand(tierSize(h)), h.ringColor);
+    if (h.ghost) h.ghost.geometry = h.ring.geometry;    // one shape for both
   }
 
   if (h.deco) {

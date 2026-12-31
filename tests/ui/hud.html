@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- Layout check for the display and menus: the real markup, CSS and hud.js with a
      pretend match over a still background. No WebGL. Serve the repo over http, then open
-       tests/ui/hud.html?state=play|danger|last|max|win|results|swallowed|pause|menu|store|settings&hub=1&rank=5 -->
+       tests/ui/hud.html?state=play|danger|last|max|win|results|swallowed|pause|menu|nogl|store|settings&hub=1&rank=5
+     from=0..355 turns the danger to that side (0 right, 90 down); frame=390x844 shows the page at that size. -->
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover" />
 <title>VoidRush display check</title>
@@ -20,7 +21,17 @@ const load = src => new Promise((ok, no) => {
   const s = document.createElement('script');
   s.src = src; s.onload = ok; s.onerror = no; document.body.appendChild(s);
 });
-(async () => {
+const size = /^(\d+)x(\d+)$/.exec(q.get('frame') || '');
+if (size) {                              // this same page in a window of the asked size
+  q.delete('frame');
+  const view = document.createElement('iframe');
+  view.width = size[1]; view.height = size[2];
+  view.style.cssText = 'border: 0; display: block; margin: 0 auto';
+  view.src = 'tests/ui/hud.html?' + q;
+  document.documentElement.style.background = '#555';
+  document.body.style.cssText = 'overflow: auto; touch-action: auto; background: #555';
+  document.body.append(view);
+} else (async () => {
   const page = new DOMParser().parseFromString(await (await fetch('index.html')).text(), 'text/html');
   const frame = document.importNode(page.getElementById('frame'), true);
   frame.insertAdjacentHTML('afterbegin', '<div id="still"></div>');
