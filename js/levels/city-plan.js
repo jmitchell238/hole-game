@@ -11,12 +11,12 @@
 // name: [radius, height]. The builders in js/items/ keep to the same list.
 const CITY_SIZES = {
   // street, park and people
-  pigeon: [1.6, 2.6], duck: [1.8, 3], ball: [1.5, 3], cone: [1.7, 4], meter: [1.4, 7], streetsign: [1.6, 13],
+  pigeon: [1.6, 2.6], duck: [1.8, 3], ball: [1.5, 3], cone2: [1.7, 4], meter: [1.4, 7], streetsign: [1.6, 13],
   drum: [2, 5], hydrant2: [2.2, 6], bin: [2.3, 7], postbox: [2.3, 8], newsbox: [2.2, 6], lamp: [2.2, 26],
   trafficlight: [2.6, 22], kid: [2.4, 7], walker: [3, 10], pup: [2.8, 5], crate: [2.8, 5], planter: [3, 5],
   scooter: [3.2, 7], bicycle: [4.2, 6], cafetable: [4.6, 11], bench2: [5.5, 5], picnic: [5.6, 5], shrub: [5, 7],
   flowerbed: [6, 3], statue: [6, 18], trampoline: [6.5, 5], foodcart: [7, 13], slide: [7.5, 11], treepine: [7.5, 34],
-  stall: [8, 13], treeblossom: [8, 26], hedge: [8, 6], busstop: [8.5, 12], treeround: [8.5, 30], billboard: [9, 24],
+  stall2: [8, 13], treeblossom: [8, 26], hedge: [8, 6], busstop: [8.5, 12], treeround: [8.5, 30], billboard: [9, 24],
   pool: [9.5, 3], fountain2: [14, 14], bandstand: [13, 20],
   // vehicles, homes, shops
   motorbike: [4.9, 6], hatch: [9, 8], sedan: [9.8, 8], taxi: [9.8, 9], suv: [9.8, 10], police: [9.8, 9], pickup: [9.9, 9],
@@ -24,8 +24,8 @@ const CITY_SIZES = {
   kiosk: [10.5, 14], townhouse: [12, 38], housea: [14, 28], houseb: [15, 27], housec: [14, 34], housed: [16, 25],
   shopa: [14, 22], shopb: [14, 24], shopc: [13, 26], cafe: [15, 20], fuel: [18, 16],
   // big buildings and landmarks
-  watertower: [11, 40], towerlobby: [15, 14], towerfloor: [15, 14], towertop: [15, 20], crane: [21, 96],
-  apartments: [22, 62], church: [24, 58], office: [24, 78], cinema: [25, 32], glasstower: [26, 120],
+  watertower2: [11, 40], towerlobby: [15, 14], towerfloor: [15, 14], towertop: [15, 20], crane: [21, 96],
+  apartments: [22, 62], church2: [24, 58], office: [24, 78], cinema: [25, 32], glasstower: [26, 120],
   supermarket: [27, 22], hotel: [27, 88], warehouse: [28, 26], carpark: [29, 34], school: [32, 30], hospital: [34, 54],
   ferriswheel: [37, 84], cityhall: [42, 62], museum: [44, 40], stadium: [57, 36],
 };
@@ -179,7 +179,7 @@ const ZONES = {
     b.rect(0, 30, 208, 14, c.path); b.disc(0, 32, 21, c.plaza3); b.disc(0, 32, 18, 0xe6dcc8);
     b.put('ferriswheel', 0, -52, S); b.put('fountain2', 0, 32, S);
     for (const s of [-1, 1]) {
-      each(b, 'stall', [[s * 30, 8], [s * 30, 56], [s * 30, 76]], s > 0 ? W : E, { t: s + 2 });
+      each(b, 'stall2', [[s * 30, 8], [s * 30, 56], [s * 30, 76]], s > 0 ? W : E, { t: s + 2 });
       b.put('foodcart', s * 28, 95, s > 0 ? W : E); b.put('flowerbed', s * 52, -94);
       b.put('bench2', s * 13, -7, N); each(b, 'planter', [[s * 11, 56], [s * 11, 80]]);
       b.put('kiosk', s * 72, -88, S); b.disc(s * 74, -42, 23, c.sand);
@@ -254,8 +254,8 @@ const ZONES = {
     bays(b, 70, -86, 4, 0.8, 1); bays(b, 70, -42, 4, 0.8, -1); bays(b, -64, 54, 5, 0.75, 1);
     for (const x of [-80, -42, -4]) b.put('citybus', x, 88, 0, { t: x + 80 }); b.put('van', 2, 54, 0); b.put('van', 64, -64, 0); b.put('icecreamvan', 72, -8, 0);
     tiles(b, 68, 68, 62, 62, 10.4, c.plaza, 0xd2a27e); b.rect(70, 14, 60, 22, c.plaza2);
-    b.put('kiosk', 52, 50, S); b.put('kiosk', 86, 50, S, { t: 2 }); b.put('foodcart', 48, 78, E); b.put('foodcart', 92, 78, W); b.put('billboard', 70, 94, S); b.put('stall', 70, 66, S); b.put('fountain2', 72, 16, S);
-    each(b, 'cone', [[-94, 68], [-80, 68], [-66, 68], [-52, 68], [-38, 68]]);
+    b.put('kiosk', 52, 50, S); b.put('kiosk', 86, 50, S, { t: 2 }); b.put('foodcart', 48, 78, E); b.put('foodcart', 92, 78, W); b.put('billboard', 70, 94, S); b.put('stall2', 70, 66, S); b.put('fountain2', 72, 16, S);
+    each(b, 'cone2', [[-94, 68], [-80, 68], [-66, 68], [-52, 68], [-38, 68]]);
     group(b, 60, 78, ['walker', 'kid', 'walker']); group(b, 82, 66, ['walker', 'walker']); group(b, 52, 20, ['kid', 'kid', 'ball']); group(b, 94, 12, ['walker', 'kid']); flock(b, 78, 84, 4);
     for (const a of [-80, -20]) { b.put('shrub', a, 31); b.put('shrub', 31, a); } b.put('hedge', -50, 31, 0); b.put('hedge', 31, -50, E);
     each(b, 'treeround', [[-94, -94], [6, -94], [-94, 6], [10, 8]]);
@@ -276,7 +276,7 @@ const ZONES = {
     const big = b.shuffle(k % 2 ? ['apartments', 'cinema', 'apartments', 'apartments'] : ['apartments', 'apartments', 'office', 'apartments']).concat(k % 2 ? 'office' : 'hotel');
     [[-76, -45], [-24, -45], [28, -45], [77.5, -45], [77, 42]].forEach(([x, z], i) => b.put(big[i], x, z, z < 0 ? S : N, { v: i }));
     tiles(b, -26, 44, 144, 52, 13, c.plaza, 0xe6dcc8);              // market square
-    for (let i = 0; i < 3; i++) { b.put('stall', -86 + i * 26, 34, S, { v: i, t: i }); b.put('stall', -86 + i * 26, 59, N, { v: i + 1, t: i + 2 }); }
+    for (let i = 0; i < 3; i++) { b.put('stall2', -86 + i * 26, 34, S, { v: i, t: i }); b.put('stall2', -86 + i * 26, 59, N, { v: i + 1, t: i + 2 }); }
     each(b, 'crate', [[-73, 33], [-47, 60]]);
     group(b, -62, 46, ['walker', 'walker', 'kid']); group(b, -20, 38, ['walker', 'pup']); group(b, 26, 58, ['walker', 'walker']);
     b.put('fountain2', 4, 46, S); b.put('kiosk', 34, 34, W); b.put('foodcart', 34, 62, W); b.put('foodcart', -16, 60, N);
@@ -299,7 +299,7 @@ const ZONES = {
     each(b, 'planter', [[24, -36], [40, -36], [92, -36]]);
     each(b, 'treeround', [[-94, 94], [-36, 94], [28, 6]]); each(b, 'shrub', [[-78, 97], [-60, 97]]); b.put('shopc', -88, 22, W); each(b, 'treeblossom', [[96, -96]]);
     each(b, 'cafetable', [[46, 6], [90, 4]]); group(b, -8, -36, ['walker', 'walker', 'kid']); group(b, 66, -34, ['walker', 'walker']); group(b, 68, 8, ['kid', 'kid', 'ball']); flock(b, 28, -14, 4);
-    each(b, 'cone', [[31, 60], [31, 70], [98, 16]]); each(b, 'lamp', [[14, 14], [98, -4]]); each(b, 'bin', [[-100, -44], [12, -34]]);
+    each(b, 'cone2', [[31, 60], [31, 70], [98, 16]]); each(b, 'lamp', [[14, 14], [98, -4]]); each(b, 'bin', [[-100, -44], [12, -34]]);
   },
 
   suburb(b, k) {
@@ -323,7 +323,7 @@ const ZONES = {
       }
     }
     // back gardens, a hedge between neighbours
-    if (chapel) { b.disc(0, 0, 40, c.garden); b.ring(0, 0, 30, 34, c.path); b.rect(0, 50, 7, 34, c.path); b.put('church', 0, 0, S); }
+    if (chapel) { b.disc(0, 0, 40, c.garden); b.ring(0, 0, 30, 34, c.path); b.rect(0, 50, 7, 34, c.path); b.put('church2', 0, 0, S); }
     b.rect(-78, 0, 52, 3, c.path2); b.rect(78, 0, 52, 3, c.path2);
     for (const x of [-78, 78]) b.put('hedge', x, 0, 0);
     if (!chapel) { b.rect(0, 0, 104, 3, c.path2); for (const x of [-26, 26]) b.put('hedge', x, 0, 0); if (town) { b.put('hedge', 0, -27, E); b.put('hedge', 0, 27, E); } }
@@ -349,12 +349,12 @@ const ZONES = {
     const c = CITY_COLORS;
     b.rect(0, 0, 208, 208, c.dirt); b.round(20, 20, 150, 130, 40, c.dirt2); b.line([[-104, 34], [-30, 30], [20, 0], [104, 4]], 22, 0xc39a6a);
     b.rect(-64, -66, 74, 70, c.drive); b.put('warehouse', -72, -72, S); b.put('crane', 26, -70, S); b.rect(76, -64, 50, 56, c.stone); b.put('apartments', 78, -72, N);
-    b.put('watertower', -90, 92, S); b.put('office', 74, 72, E);
+    b.put('watertower2', -90, 92, S); b.put('office', 74, 72, E);
     for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) b.put('container', -84 + i * 26, 50 + j * 13, 0, { t: i + j * 2 });
     b.put('container', -66, 78, 0, { t: 3 }); b.put('container', -40, 78, 0, { t: 5 }); b.put('container', 88, -28, 0, { t: 1 }); b.put('container', 88, -14, 0, { t: 4 });
     b.put('digger', 16, -14, 0.5); b.put('digger', 62, 26, 2.6); b.put('van', -46, -24, 0); b.put('pickup', -80, -22, 0); b.put('firetruck', 24, 90, 0);
     pile(b, 'crate', -16, -88, 3, 2, 6.4); pile(b, 'drum', -14, -58, 3, 2, 5); pile(b, 'crate', 32, 52, 2, 3, 6.4); pile(b, 'drum', 96, 26, 2, 2, 5);
-    each(b, 'cone', [[-98, 20], [-76, 19], [-54, 18], [-32, 16], [48, -26], [62, -26]]);
+    each(b, 'cone2', [[-98, 20], [-76, 19], [-54, 18], [-32, 16], [48, -26], [62, -26]]);
     group(b, 0, 20, ['walker', 'walker', 'walker']); group(b, 50, -40, ['walker', 'walker']); group(b, 84, 40, ['walker', 'pup']);
     b.put('kiosk', -6, 44, S); b.put('kiosk', 4, 70, S); b.put('billboard', -8, 97, S); b.put('streetsign', 98, 14);
     each(b, 'motorbike', [[-98, 8]], 0); each(b, 'shrub', [[-60, 97]]); each(b, 'treepine', [[50, 96], [-32, 96]]);
@@ -375,7 +375,7 @@ const ZONES = {
     each(b, 'slide', [[42, 26], [84, 44]], S); each(b, 'trampoline', [[64, 20], [84, 20], [46, 50]]); group(b, 62, 38, ['kid', 'kid', 'ball']);
     // homes on the south street, a chapel, a garden
     b.rect(62, 98, 84, 12, c.plaza); for (let i = 0; i < 3; i++) b.put('townhouse', 40 + i * 25.4, 84, S, { v: i, t: i });
-    b.disc(-76, 62, 27, c.garden); b.put('church', -76, 62, S); b.put('apartments', -18, 78, S); b.put('citybus', -76, -20, 0); b.put('icecreamvan', 2, -10, E); b.put('kiosk', 4, -90, S); b.put('fountain2', -20, 20, S); b.disc(-20, 20, 17, c.plaza3);
+    b.disc(-76, 62, 27, c.garden); b.put('church2', -76, 62, S); b.put('apartments', -18, 78, S); b.put('citybus', -76, -20, 0); b.put('icecreamvan', 2, -10, E); b.put('kiosk', 4, -90, S); b.put('fountain2', -20, 20, S); b.disc(-20, 20, 17, c.plaza3);
     each(b, 'flowerbed', [[-66, 6], [-66, 24]], 0); each(b, 'bench2', [[-38, 40], [-40, 6]], E); b.put('picnic', -12, 46, 0.4);
     each(b, 'bicycle', [[-40, -28], [-36, -28], [-32, -28], [-28, -28]], E); each(b, 'planter', [[2, -34], [-10, -34]]);
     group(b, -52, -31, ['kid', 'kid', 'walker']); group(b, 6, 40, ['kid', 'pup']); flock(b, 4, 54, 4);
@@ -388,11 +388,11 @@ const ZONES = {
     lawn(b, 0, 0, 208, 208, true); b.rect(-40, -24, 128, 20, c.drive); b.rect(-60, 58, 88, 92, c.asphalt2);
     b.put('hospital', -56, -64, S);
     b.round(54, -70, 74, 58, 10, c.asphalt2); b.disc(36, -72, 21, c.white); b.disc(36, -72, 19, c.court); b.rect(30, -72, 3, 16, c.white); b.rect(42, -72, 3, 16, c.white); b.rect(36, -72, 12, 3, c.white);
-    b.put('apartments', 78, -24, E); b.put('apartments', 78, 26, E); b.put('apartments', 78, 76, E); b.put('watertower', 86, -72, S);
+    b.put('apartments', 78, -24, E); b.put('apartments', 78, 26, E); b.put('apartments', 78, 76, E); b.put('watertower2', 86, -72, S);
     bays(b, -60, 30, 6, 0.6, 1); bays(b, -60, 72, 6, 0.6, -1); b.put('van', -76, -22, 0); b.put('van', -28, -22, 0); b.put('firetruck', 4, -22, 0); b.put('taxi', -52, -22, 0);
     b.rect(20, 50, 9, 108, c.path); b.disc(20, 36, 27, c.path); b.disc(20, 36, 17, c.garden); b.put('fountain2', 20, 36, S); b.put('kiosk', 6, 88, S); b.put('cafe', 38, 86, S);
     for (let i = 0; i < 3; i++) { const t = (i + 0.5) / 3 * 6.283; b.put('bench2', 20 + Math.sin(t) * 24, 36 + Math.cos(t) * 24, t + N); }
-    each(b, 'cone', [[14, -92], [20, -96], [54, -58], [57, -72], [54, -86]]);
+    each(b, 'cone2', [[14, -92], [20, -96], [54, -58], [57, -72], [54, -86]]);
     each(b, 'flowerbed', [[36, 0], [6, 2]], 0); each(b, 'treeround', [[-6, 66], [46, -34]]); each(b, 'treeblossom', [[50, 60], [-96, -96]]);
     each(b, 'shrub', [[-98, -26], [-14, -92]]); group(b, 20, 70, ['walker', 'walker']); group(b, 22, 0, ['walker', 'pup']); group(b, -40, -6, ['walker', 'walker', 'kid']); 
     each(b, 'planter', [[-88, -8], [-62, -8], [-26, -8]]); each(b, 'motorbike', [[-12, 40], [-12, 46]], 0); flock(b, 48, 10, 4);

@@ -150,7 +150,7 @@ registerItem('ball', { r: 1.5, h: 3, label: 'Ball' }, [
     k.lathe([[1.42, 0], [0.95, 0.65], [0.02, 1]], RED, 0, 2, 0, { seg: 9 }); },
 ]);
 
-registerItem('cone', { r: 1.7, h: 4, label: 'Traffic cone' }, [k => {
+registerItem('cone2', { r: 1.7, h: 4, label: 'Traffic cone' }, [k => {
   k.box(2.45, 0.5, 2.45, 0xd9621a, 0, 0, 0);
   if (k.lite) { k.cyl(0.35, 1.15, 3.5, ORANGE, 0, 0.5, 0, { seg: 5 }); k.cyl(0.72, 0.98, 1, WHITE, 0, 1.6, 0, { seg: 5 }); return; }
   k.cyl(0.8, 1.15, 1.2, ORANGE, 0, 0.5, 0, { seg: 9 });
@@ -461,7 +461,7 @@ function pool(k, w, d, ring) {
 }
 registerItem('pool', { r: 9.5, h: 3, label: 'Pool' }, [k => pool(k, 8.4, 5.4, PINK), k => pool(k, 7.6, 6.2, 0xff8a3c)]);
 
-registerItem('stall', { r: 8, h: 13, label: 'Market stall' }, [
+registerItem('stall2', { r: 8, h: 13, label: 'Market stall' }, [
   k => stall(k, 0x3f9d4f, WHITE, [0xe23b2c, 0xf5a623, 0x7bc043, 0xf3d13c]),
   k => stall(k, 0xe8553c, CREAM, [0xf0c98a, 0xd99a50, 0xf6e3b6, 0xc7803c]),
   k => stall(k, 0x2f7fc4, WHITE, [0xe0608f, 0xf6c933, 0x9460c8, 0xf6f1e4]),

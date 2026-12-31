@@ -78,7 +78,7 @@ function clock(k, x, y, z, r, ry) {
 }
 
 // ---- Water tower ------------------------------------------------------------
-registerItem('watertower', { r: 11, h: 40, label: 'Water tower' }, [C.teal, C.brick].map(paint => k => {
+registerItem('watertower2', { r: 11, h: 40, label: 'Water tower' }, [C.teal, C.brick].map(paint => k => {
   k.cyl(10.4, 10.8, 1, C.stone, 0, 0, 0, { seg: 12 });
   for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
     k.box(1.3, 20, 1.3, C.grey, sx * 6, .8, sz * 6, { rx: -sz * .09, rz: sx * .09 });
@@ -190,7 +190,7 @@ registerItem('apartments', { r: 22, h: 62, label: 'Apartments' }, APT.map((a, v)
 }));
 
 // ---- Church -----------------------------------------------------------------
-registerItem('church', { r: 24, h: 58, label: 'Church' }, [k => {
+registerItem('church2', { r: 24, h: 58, label: 'Church' }, [k => {
   const wall = 0xf3e6c8, roof = C.slate, band = 0x5d7794;
   k.box(24, 1.2, 44, C.stone, 0, 0, 0);
   k.box(17, 15, 32, wall, 0, 1, -4);
