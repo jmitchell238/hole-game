@@ -1,19 +1,12 @@
 {
-  "_comment": "Perf budgets for VoidRush. Timings are headless Chrome (not iPad) — use for regression. scene_* counts are device-agnostic and the primary quality bar for late-game lag.",
+  "_comment": "Perf budgets for VoidRush, kept the same in perf-suite.js. Draw calls and triangles are the same on every device, so they are the real bar. Milliseconds are from headless Chrome, not an iPad.",
   "init_city_ms": 8000,
   "init_island_ms": 12000,
   "update_ms_p95": 12,
-  "render_ms_p95_r12": 25,
-  "render_ms_p95_r60": 28,
-  "render_ms_p95_r130": 32,
-  "render_ms_p95_r250": 36,
-  "streamed_props_r12_max": 1200,
-  "streamed_props_r60_max": 2000,
-  "streamed_props_r130_max": 2500,
-  "streamed_props_r250_max": 2500,
-  "scene_meshes_r12_max": 3500,
-  "scene_meshes_r60_max": 4500,
-  "scene_meshes_r130_max": 5500,
-  "scene_meshes_r250_max": 5500,
-  "streamed_frac_late_max": 1.0
+  "draw_calls_city": 380,
+  "triangles_city": 350000,
+  "draw_calls_island": 2300,
+  "triangles_island": 170000,
+  "streamed_props_city": 0,
+  "streamed_props_island": 1400
 }

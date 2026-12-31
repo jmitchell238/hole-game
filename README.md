@@ -6,7 +6,7 @@ Play at https://jmitchell238.github.io/hole-game/
 
 ## Features
 
-- Five themed levels: City, Island, Winter City, Wild West and Medieval. Each match picks one at random and generates a new map for it.
+- Five themed levels: City, Island, Winter City, Wild West and Medieval. Each match picks one at random and generates a new map for it. City has moving traffic and people, and is built from planned blocks such as a park, downtown and a funfair.
 - Gold from each match (based on size, plus a podium bonus) and a daily check-in worth 10 gold.
 - A Store with hole colors (20 gold each) and image rim designs like Black Cat, Puppy, Twister and Black Hole (150–250 gold).
 - Drag to steer, with mouse or touch.

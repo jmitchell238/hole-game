@@ -53,9 +53,18 @@ const _walkers = [];
 const _pose = { x: 0, z: 0, dx: 1, dz: 0 };
 const CAR_GAP = 5;                 // least room between bumpers
 
+// Streets do not stay empty: a swallowed mover comes back on its own loop once
+// some time has passed, clear of every hole and where the player cannot see it.
+const _gone = [];                  // movers waiting to come back, oldest first
+let _clock = 0, _nextBack = 0;
+const BACK_AFTER = 18, BACK_EVERY = 0.4;   // seconds: least wait, then one try at a time
+const BACK_ROOM = 90;              // clear ground between it and any hole's rim
+const _spot = typeof THREE === 'undefined' ? null : new THREE.Vector3();   // Node loads this file too
+
 /** Put a level's movers on its loops. Call after populate(), before indexing. */
 function trafficStart(level, addProp) {
-  _lanes.length = _walkers.length = 0;
+  _lanes.length = _walkers.length = _gone.length = 0;
+  _clock = _nextBack = 0;
   if (!level.movers || !level.movers.length) return;
   const loops = level.loops.map(l => makeLoop(l.pts, l.radius)), lanes = new Map();
   for (const m of level.movers) {
@@ -65,11 +74,62 @@ function trafficStart(level, addProp) {
     if (!o) continue;              // thinned out in Performance mode
     const mover = { o, loop, s: ((m.s % loop.length) + loop.length) % loop.length, speed: m.speed, walk: !!m.walk, headX: !!m.headX };
     poseMover(mover);
+    if (o.batched) {                // what it takes to put the same item back
+      mover.mesh = o.mesh;
+      mover.batch = _batches.find(b => b.list[b.list.length - 1] === o);
+    }
     if (m.walk) { _walkers.push(mover); continue; }
     if (!lanes.has(m.loop)) { const lane = { loop, list: [] }; lanes.set(m.loop, lane); _lanes.push(lane); }
     lanes.get(m.loop).list.push(mover);
   }
-  for (const lane of _lanes) lane.list.sort((a, b) => a.s - b.s);
+  for (const lane of _lanes) {
+    lane.list.sort((a, b) => a.s - b.s);
+    for (const m of lane.list) m.lane = lane;
+  }
+}
+
+function moverGone(m) {
+  if (!m.batch) return;            // only kit items can be put back
+  m.back = _clock + BACK_AFTER;
+  _gone.push(m);
+}
+
+/** Whether the player can see this spot, with some room at the edges. */
+function inPlayerView(x, z) {
+  _spot.set(x, 5, z).project(camera);
+  return _spot.z < 1 && Math.abs(_spot.x) < 1.15 && Math.abs(_spot.y) < 1.15;
+}
+
+/** Try one random place on the mover's loop; put it back if nobody would notice. */
+function bringBack(m) {
+  const s = Math.random() * m.loop.length, p = loopPose(m.loop, s, _pose);
+  if (!clearOfHoles(holes, p.x, p.z, BACK_ROOM) || inPlayerView(p.x, p.z)) return false;
+  if (m.lane) {                    // a car needs a gap in its lane
+    const list = m.lane.list, len = m.loop.length;
+    for (const c of list) {
+      const d = Math.abs(c.s - s), gap = Math.min(d, len - d);
+      if (gap < c.o.r + m.o.r + CAR_GAP * 2) return false;
+    }
+    m.s = s;
+    list.push(m);
+    list.sort((a, b) => a.s - b.s);
+  } else { m.s = s; _walkers.push(m); }
+  const o = m.o, b = m.batch;
+  o.dead = o.falling = o.swallowed = o.free = o.committed = o.settling = false;
+  o._inTipping = o._teetering = false;
+  o.hole = o._tipHole = null;
+  o._lx = o._lz = o._tipTarget = o._sink = o.vy = o.age = o.spin = 0;
+  o.mesh = m.mesh;
+  o.mesh.rotation.x = o.mesh.rotation.z = 0;
+  o.mesh.position.y = o.baseY;
+  o.mesh.matrixAutoUpdate = false;
+  poseMover(m);
+  objects.push(o);
+  gridInsert(o);
+  if (!b.list.includes(o)) b.list.push(o);
+  // Never more than were there at the start, unless the batch was rebuilt since
+  if (b.solid && b.list.length > b.solid.instanceMatrix.count) batchRebuild();
+  return true;
 }
 
 function poseMover(m) {
@@ -88,10 +148,18 @@ const _held = o => o._inTipping || o._teetering;      // leaning on a rim: stand
 
 /** Move everything on its loop by dt. */
 function trafficUpdate(dt) {
+  _clock += dt;
+  if (_gone.length && _clock >= _nextBack) {
+    _nextBack = _clock + BACK_EVERY;
+    if (_gone[0].back <= _clock) {
+      const m = _gone.shift();
+      if (!bringBack(m)) _gone.push(m);          // bad spot: the next one's turn
+    }
+  }
   for (let i = 0; i < _walkers.length; i++) {
     const m = _walkers[i], o = m.o;
     if (o.dead || o.falling) {
-      if (o.dead) { _walkers[i] = _walkers[_walkers.length - 1]; _walkers.pop(); i--; }
+      if (o.dead) { moverGone(m); _walkers[i] = _walkers[_walkers.length - 1]; _walkers.pop(); i--; }
       continue;
     }
     if (_held(o)) continue;
@@ -102,7 +170,7 @@ function trafficUpdate(dt) {
     const list = _lanes[l].list, len = _lanes[l].loop.length;
     for (let i = 0; i < list.length; i++) {
       const m = list[i], o = m.o;
-      if (o.dead) { list.splice(i--, 1); continue; }
+      if (o.dead) { moverGone(m); list.splice(i--, 1); continue; }
       if (o.falling || _held(o)) continue;
       let step = m.speed * dt;
       const ahead = list[(i + 1) % list.length];      // never into the back of a car that has stopped

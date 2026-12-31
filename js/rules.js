@@ -1,44 +1,122 @@
 // Match rules: the per-frame simulation — steering, bot AI, swallowing physics,
 // hole-vs-hole elimination, and the win/lose checks.
 
-function botThink(bot) {
-  // Flee from larger holes
-  for (const o of holes) {
-    if (o!==bot && o.r > bot.r*1.15 && dist(bot.x,bot.z,o.x,o.z) < o.r+140) {
-      bot.tx = bot.x+(bot.x-o.x); bot.tz = bot.z+(bot.z-o.z); return;
-    }
-  }
-  // Prefer props over hunting holes — use grid query for nearby props
-  let best = null, bd = 1e9;
-  const huntR = 220 + bot.r * 2;
-  const huntR2 = huntR * huntR;
+const _seen = [];                          // reused grid query result
+const _busy = new Float64Array(8);         // food per direction, seen from the bot
 
-  // Query grid for props near bot, then filter and find closest
-  const candidates = PROP_GRID && typeof PROP_GRID.queryCircle === 'function'
-    ? PROP_GRID.queryCircle(bot.x, bot.z, huntR, [])
-    : objects;  // fallback to all objects if grid not ready
+/** Something this bot can still eat where it stands. */
+function edibleBy(bot, ob) {
+  return !ob.falling && !ob.dead && !(ob.baseY > 0.5) && canEat(bot, ob.r);
+}
 
-  for (const ob of candidates) {
-    if (ob.falling || ob.dead || ob.baseY > 0.5 || !canEat(bot, ob.r)) continue;
-    const dx = ob.x - bot.x, dz = ob.z - bot.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 > huntR2 || d2 >= bd * bd) continue;
-    const dd = Math.sqrt(d2);
-    if (dd < bd) { bd = dd; best = ob; }
-  }
-  if (best) { bot.tx = best.x; bot.tz = best.z; return; }
-  // Hunt smaller holes only if clearly bigger (by skill) AND within 250 units
-  let prey = null, pd = 250;
-  for (const o of holes) {
-    if (o!==bot && bot.r >= bot.skill.huntRatio * o.r) {
-      const dd = dist(bot.x,bot.z,o.x,o.z);
-      if (dd < pd) { pd = dd; prey = o; }
-    }
-  }
-  if (prey) { bot.tx = prey.x; bot.tz = prey.z; return; }
-  // Random movement
+/** The bite it is after is on its rim but could still stand back up. */
+function stillTipping(bot, ob) {
+  return ob.falling && !ob.dead && ob.hole === bot && !ob.committed && !ob.free;
+}
+
+/** Head for a point, kept on the map. */
+function botGo(bot, x, z) {
   const W = currentLevel.world;
-  bot.tx = rand(-W, W); bot.tz = rand(-W, W);
+  bot.goal = null;
+  bot.tx = clamp(x, -W, W); bot.tz = clamp(z, -W, W);
+}
+
+/** Plan a bot's next move. It sees what is around it, like a person: it runs
+ *  from holes that can swallow it, sometimes goes after one it can swallow,
+ *  and otherwise picks a bite. How well it chooses is its skill (core.js). */
+function botThink(bot) {
+  const s = bot.skill, aim = s.aim || 0, size = tierSize(bot), care = s.care || 100;
+  // Run from a hole that could swallow it. Cornered, it slips along the edge.
+  let danger = null, room = Infinity;        // the nearest such hole
+  for (const o of holes) {
+    if (o === bot || tierSize(o) < PVP_RATIO * 0.92 * size) continue;
+    const dx = bot.x - o.x, dz = bot.z - o.z, d = Math.hypot(dx, dz) || 1;
+    if (d - o.r < room) { room = d - o.r; danger = o; }
+    if (d > o.r + care) continue;
+    const W = currentLevel.world - bot.r;
+    let ux = dx / d, uz = dz / d;
+    if (Math.abs(bot.x + ux * 60) > W) { ux = 0; uz = (uz || -bot.z) < 0 ? -1 : 1; }
+    if (Math.abs(bot.z + uz * 60) > W) { uz = 0; ux = (ux || -bot.x) < 0 ? -1 : 1; }
+    botGo(bot, bot.x + ux * 200, bot.z + uz * 200);
+    return;
+  }
+  // A hole it can swallow, close by, unless a bite is tipping over its rim
+  const goal = bot.goal, tipping = goal && stillTipping(bot, goal);
+  if (!tipping && s.hunt && Math.random() < s.hunt && botHunt(bot, bot.r + 90)) return;
+  // Food beside a dangerous hole is left alone, or it would dither at the edge
+  const safe = ob => !danger || dist(ob.x, ob.z, danger.x, danger.z) > danger.r + care;
+  // Stay with a bite it is already going for
+  if (tipping || goal && edibleBy(bot, goal) && safe(goal) && Math.random() < 0.8) {
+    bot.tx = goal.x; bot.tz = goal.z;
+    return;
+  }
+  // Dawdle: drift off somewhere near instead of eating on
+  if (s.dawdle && Math.random() < s.dawdle) {
+    botGo(bot, bot.x + rand(-90, 90), bot.z + rand(-90, 90));
+    return;
+  }
+
+  // One look around: score every bite, and how busy each direction is
+  const reach = 220 + bot.r * 2;
+  _seen.length = 0;
+  PROP_GRID.queryCircle(bot.x, bot.z, reach, _seen);
+  _busy.fill(0);
+  let most = 0;
+  if (aim > 0) for (const ob of _seen) {
+    if (!edibleBy(bot, ob) || !safe(ob)) continue;
+    const dx = ob.x - bot.x, dz = ob.z - bot.z, k = sectorOf(dx, dz);
+    _busy[k] += biteScore(ob.r, Math.hypot(dx, dz), bot.r, aim);
+    if (_busy[k] > most) most = _busy[k];
+  }
+  let best = null, top = 0;
+  for (const ob of _seen) {
+    if (!edibleBy(bot, ob) || !safe(ob)) continue;
+    const dx = ob.x - bot.x, dz = ob.z - bot.z;
+    let v = biteScore(ob.r, Math.hypot(dx, dz), bot.r, aim);
+    if (aim > 0) v *= (1 + aim * _busy[sectorOf(dx, dz)] / most) * (1 - (1 - aim) * 0.5 * Math.random());
+    if (v > top) { top = v; best = ob; }
+  }
+  if (!best && botHunt(bot, 250)) return;
+  // Nothing near: remember the closest food anywhere
+  if (!best) {
+    let bd = Infinity;
+    for (const ob of objects) {
+      if (!edibleBy(bot, ob) || !safe(ob)) continue;
+      const dx = ob.x - bot.x, dz = ob.z - bot.z, d2 = dx * dx + dz * dz;
+      if (d2 < bd) { bd = d2; best = ob; }
+    }
+  }
+  if (best) { bot.goal = best; bot.tx = best.x; bot.tz = best.z; return; }
+  const W = currentLevel.world;
+  botGo(bot, rand(-W, W), rand(-W, W));
+}
+
+/** Go after the nearest clearly smaller hole within reach. */
+function botHunt(bot, reach) {
+  let prey = null, pd = reach;
+  for (const o of holes) {
+    if (o === bot || tierSize(bot) < bot.skill.huntRatio * tierSize(o)) continue;
+    const d = dist(bot.x, bot.z, o.x, o.z);
+    if (d < pd) { pd = d; prey = o; }
+  }
+  if (!prey) return false;
+  botGo(bot, prey.x + prey.vx * 0.4, prey.z + prey.vz * 0.4);
+  return true;
+}
+
+const GLIDE_ON = 45;
+
+/** Between plans: keep up with a moving bite, and notice when it is gone. */
+function botFollow(bot) {
+  const goal = bot.goal;
+  if (!goal) return;
+  if (edibleBy(bot, goal) || stillTipping(bot, goal)) { bot.tx = goal.x; bot.tz = goal.z; }
+  else {                                     // swallowed: glide on while it looks up
+    const v = Math.hypot(bot.vx, bot.vz);
+    if (v > 1) botGo(bot, bot.x + bot.vx / v * GLIDE_ON, bot.z + bot.vz / v * GLIDE_ON);
+    bot.goal = null;
+    bot.retarget = Math.min(bot.retarget, bot.skill.retargetMin * 0.6);
+  }
 }
 
 // ---- Swallowing ----------------------------------------------------------------
@@ -356,6 +434,7 @@ function update(dt) {
     if (!h.isPlayer) {
       h.retarget -= dt;
       // Bots re-plan less often on tablets (AI is O(objects))
+      botFollow(h);
       if (h.retarget <= 0) {
         botThink(h);
         const wait = rand(h.skill.retargetMin, h.skill.retargetMax);
@@ -402,7 +481,7 @@ function update(dt) {
     for (const b of holes) {
       if (a === b || b.eaten) continue;
       // Compare earned sizes, so a radius still swelling cannot flip the result
-      if (!inGrace && tierSize(a) >= 1.75 * tierSize(b) && dist(a.x, a.z, b.x, b.z) < a.r) {
+      if (!inGrace && tierSize(a) >= PVP_RATIO * tierSize(b) && dist(a.x, a.z, b.x, b.z) < a.r) {
         grow(a, areaOf(tierSize(b)));
         b.eaten = true;
       }
