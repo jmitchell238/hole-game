@@ -5,8 +5,8 @@
   "update_ms_p95": 12,
   "draw_calls_city": 380,
   "triangles_city": 350000,
-  "draw_calls_island": 2300,
-  "triangles_island": 170000,
+  "draw_calls_island": 380,
+  "triangles_island": 190000,
   "streamed_props_city": 0,
-  "streamed_props_island": 1400
+  "streamed_props_island": 0
 }

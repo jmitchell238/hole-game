@@ -19,7 +19,7 @@
 // P.loopLength(i)                   how long loop i is
 // P.keepOut(x, z, r)                a round spot where nothing is placed (spawns, doors, water). Before items!
 // P.allow = (name, x, z, r, strip) => bool   the map's own rule, e.g. "only boats on water"; strip: see footprint()
-// P.mover({ name, loop, s, speed, walk, headX })   something on a loop, see js/traffic.js; animals that walk get headX by themselves
+// P.mover({ name, loop, s, speed, walk })   something on a loop, see js/traffic.js; it must be drawn looking along +x
 // P.scan(x, z, half, gap)           loose grid of candidate spots [x, z, rot] in a square, in random order
 // P.topUp(names, spots, enough, inside, maxR)   place small things until `enough` things up to maxR (8) are inside(x, z); returns how many are.
 //                                   spots: a list of [x, z, rot], or a square { x, z, half } to scan; null = the whole map
@@ -143,7 +143,6 @@ function makePlan(rng, opts) {
   function keepOut(x, z, r) { kept.push({ x, z, dx: 1, dz: 0, half: 0, w: r }); }
   function mover(m) {
     radius(m.name);
-    if (m.walk && m.headX === undefined && vehicles.has(m.name)) m.headX = true;
     movers.push(m);
   }
 

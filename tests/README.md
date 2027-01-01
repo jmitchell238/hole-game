@@ -37,7 +37,7 @@ bash tests/integration/run-smoke.sh                    # everything, in three pa
 bash tests/integration/run-smoke.sh city race_rules      # only these
 ```
 
-Names are level ids or `race_rules`, `eat_cost`, `motion`, `pit`, `topple`, `battle_elimination`, `stacked_building`, `traffic`, `bots`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
+Names are level ids or `race_rules`, `eat_cost`, `motion`, `pit`, `topple`, `see_through`, `walk`, `battle_elimination`, `stacked_building`, `traffic`, `bots`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
 
 Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma list>`) in a desktop browser and read the on-page log / console.
 
@@ -49,6 +49,8 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 - `SMOKE motion <check> <detail>` — eased steering, stopping, growth and camera, and frame-rate independence
 - `SMOKE pit <check> <detail>` — pixel checks of what shows through the mouth, and how items lean and fall
 - `SMOKE topple <check> <detail>` — items going over the rim: sideways speed limit, angles, release, timing, hole reversing or removed, drops and stack slices, at 30/60/120fps
+- `SMOKE see_through <check> <detail>` — a big item in front of the hole stays where it is and only turns see-through over the hole (pixel checks, both quality modes); eaten, falling and teetering things stay solid
+- `SMOKE walk <check> <detail>` — on every map, movers face the way they go and legs swing with the distance walked
 - `SMOKE traffic <check> <detail>` — cars and people move, and swallowed ones come back out of view, away from holes, and never more than at the start
 - `SMOKE bots <check> <detail>` — bots run from danger, keep a goal and are never faster than the player
 - `SMOKE race_rules <check> <detail>` — field size and clock, and the result of each finishing position
@@ -64,7 +66,7 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 
 ## Perf / integration (`tests/perf`)
 
-Measures setup, `update`, `render`, and **how much is drawn each frame** on City (batched items) and Island (one mesh per prop), with the hole at four sizes from a real match: 8, 28, 48 and 73.
+Measures setup, `update`, `render`, and **how much is drawn each frame** on City (batched items) and Island (also batched items), with the hole at four sizes from a real match: 8, 28, 48 and 73.
 
 ### Run
 

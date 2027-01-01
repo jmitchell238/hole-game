@@ -43,7 +43,8 @@ const CITY_HALF_WIDTH = {
 };
 const CITY_TRUNK = { treeround: 2, treepine: 2, treeblossom: 2 };   // people walk under a tree
 const CITY_VEHICLES = new Set(['motorbike', 'hatch', 'sedan', 'taxi', 'suv', 'police', 'pickup', 'icecreamvan',
-  'van', 'digger', 'firetruck', 'citybus', 'container', 'bicycle', 'scooter']);
+  'van', 'digger', 'firetruck', 'citybus', 'container', 'bicycle', 'scooter',
+  'walker', 'kid', 'pup', 'pigeon', 'duck']);
 
 const CITY_GRID = 4, CITY_BLOCK = 244, CITY_ROAD = 56, CITY_STEP = CITY_BLOCK + CITY_ROAD;
 const CITY_WORLD = (CITY_GRID * CITY_STEP + CITY_ROAD) / 2;
@@ -436,7 +437,7 @@ function planCity(rng) {
     for (let i = 0; i < people; i++) {
       const m = { name: rng() < 0.2 ? 'kid' : 'walker', loop: q.walk[i % 2], s: rng() * 820, speed: (i % 2 ? 1 : -1) * (6.5 + rng() * 2.5), walk: true };
       movers.push(m);
-      if (rng() < 0.12) movers.push({ name: 'pup', loop: m.loop, s: m.s + Math.sign(m.speed) * 6.5, speed: m.speed, walk: true, headX: true });   // on a lead
+      if (rng() < 0.12) movers.push({ name: 'pup', loop: m.loop, s: m.s + Math.sign(m.speed) * 6.5, speed: m.speed, walk: true });   // on a lead
     }
   }
   // Nobody starts hungry, and no corner of the map is bare: where food is thin,

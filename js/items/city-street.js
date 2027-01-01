@@ -32,30 +32,28 @@ function awning(k, w, d, n, a, b, x, y, z, tilt) {
 
 // ---- People -------------------------------------------------------------------
 // s: size (1 = grown-up). top: shirt color, or null for the item's paint color.
+const LEG = 0.52, ARM = 0.38;          // how far a leg and an arm swing, radians
 function person(k, p) {
   const s = p.s || 1, L = k.lite;
   const box = (w, h, d, c, x, y, z, o) => k.box(w * s, h * s, d * s, c, x * s, y * s, z * s, o);
   const ball = (r, c, x, y, z, o) => k.ball(r * s, c, x * s, y * s, z * s, o);
   const shirt = p.top == null ? { c: 0xffffff, t: true } : { c: p.top, t: false };
   const hr = p.head || 1.75;
+  // Left leg and right arm go forward together (+z is the left side)
+  const leg = z => ({ swing: { x: 0, y: 3.3 * s, a: z * LEG } }), arm = z => ({ swing: { x: 0, y: 6.1 * s, a: -z * ARM } });
   if (L) {
-    box(1.7, 3.2, 2.6, p.pants, 0, 0, 0);
+    for (const z of [1, -1]) box(1.5, 3.15, 1.2, p.pants, 0, 0.05, z * 0.75, leg(z));
     box(2.4, 3.4, 4.6, shirt.c, 0, 3, 0, { tint: shirt.t, taper: 0.8 });
     box(hr * 1.6, hr * 1.7, hr * 1.6, p.skin, 0.2, 6.3, 0);
     box(hr * 1.9, hr * 0.9, hr * 1.9, p.hat || p.hair, -0.25, 6.2 + hr * 1.25, 0, { taper: 0.75 });
     return;
   }
-  // mid-step: one leg forward, the arms the other way
   if (p.skirt) {
     k.cyl(1.25 * s, 2.4 * s, 2.6 * s, p.skirt, 0, 1.5 * s, 0, { seg: 7 });
-    box(1, 1.7, 2.4, p.skin, 0, 0, 0);
-  } else {
-    box(1.3, 3.3, 1.35, p.pants, 0.55, 0.05, 0.85, { rz: 0.24 });
-    box(1.3, 3.3, 1.35, p.pants, -0.55, 0.05, -0.85, { rz: -0.24 });
-  }
+    for (const z of [1, -1]) box(1.1, 2.6, 0.9, p.skin, 0.1, 0.05, z * 0.75, leg(z));
+  } else for (const z of [1, -1]) box(1.3, 3.3, 1.35, p.pants, 0, 0.05, z * 0.8, leg(z));
   box(2.2, 3.5, 3.3, shirt.c, 0, 3, 0, { bevel: 0.7 * s, tint: shirt.t });
-  box(1, 3.1, 1, p.sleeve || shirt.c, -0.4, 3.2, 2.05, { rz: -0.4, tint: shirt.t && !p.sleeve });
-  box(1, 3.1, 1, p.sleeve || shirt.c, 0.4, 3.2, -2.05, { rz: 0.4, tint: shirt.t && !p.sleeve });
+  for (const z of [1, -1]) box(1, 3.1, 1, p.sleeve || shirt.c, 0, 3.2, z * 2.05, Object.assign({ tint: shirt.t && !p.sleeve }, arm(z)));
   ball(hr, p.skin, 0.25, 6.2, 0, { seg: 7 });
   if (p.hat) return;
   ball(hr * 1.13, p.hair, -0.38, 6.7, 0, { seg: 6, sy: 0.9 });
@@ -76,7 +74,7 @@ registerItem('walker', { r: 3, h: 10, label: 'Person' }, [
   // bun and shopping bag
   k => { person(k, { skin: 0xc98a5c, hair: 0x231a18, pants: 0x6b4fa0 });
     if (!k.lite) k.ball(0.9, 0x231a18, -1.6, 8.3, 0, { seg: 5 });
-    k.box(1.7, 2, 0.9, 0xee7a26, 0.6, 1.2, -2.35); },
+    k.box(1.7, 2, 0.9, 0xee7a26, 0.6, 1.2, -2.35, { swing: { x: 0, y: 6.1, a: 0.38 } }); },
   // headphones
   k => { person(k, { skin: 0xf2c7a2, hair: 0xe0a83a, pants: 0x4b5a45 });
     if (k.lite) return;
@@ -86,7 +84,7 @@ registerItem('walker', { r: 3, h: 10, label: 'Person' }, [
     k.box(1.1, 3.4, 3, 0x35201a, -1.5, 5.4, 0, k.lite ? null : { bevel: 0.35 }); },
   // grey hair, cardigan and stick
   k => { person(k, { skin: 0xeab890, hair: 0xe4e2dc, pants: 0x6d5a48 });
-    k.box(0.4, 4.4, 0.4, WOOD_D, 1.7, 0, -2.3); },
+    k.box(0.4, 4.4, 0.4, WOOD_D, 1.2, 0.5, -2.3, { swing: { x: 0, y: 6.1, a: 0.3 } }); },
 ], { tints: SHIRTS, clutter: true });
 
 registerItem('kid', { r: 2.4, h: 7, label: 'Kid' }, [
@@ -109,10 +107,11 @@ function pup(k, c, ear, belly, long) {
   k.box(l, 1.7, 1.9, c, -0.4, long ? 1 : 1.4, 0, { bevel: 0.45 });
   k.box(1.8, 1.8, 2, c, 1.35, 2.5, 0, { bevel: 0.4 });
   k.box(0.8, 0.9, 1.1, belly, 2.25, 2.6, 0);
-  if (L) { k.box(2.6, 1.2, 1.5, c, -0.4, 0, 0); return; }
+  const leg = (x, z) => ({ swing: { x, y: 1.7, a: (x > -0.4) === (z > 0) ? 0.55 : -0.55 } });
+  if (L) { for (const [x, z] of [[1, 0.5], [1, -0.5], [-1.6, 0.5], [-1.6, -0.5]]) k.box(0.7, 1.55, 0.6, c, x, 0.05, z, leg(x, z)); return; }
   k.box(0.3, 0.4, 0.5, BLACK, 2.6, 3.2, 0);
   k.box(0.8, 1.2, 0.5, ear, 1.15, 3.1, 1.15, { rx: -0.25 }); k.box(0.8, 1.2, 0.5, ear, 1.15, 3.1, -1.15, { rx: 0.25 });
-  for (const [x, z] of [[1, 0.6], [1, -0.6], [-1.6, 0.6], [-1.6, -0.6]]) k.box(0.7, 1.6, 0.6, belly, x, 0, z);
+  for (const [x, z] of [[1, 0.6], [1, -0.6], [-1.6, 0.6], [-1.6, -0.6]]) k.box(0.7, 1.6, 0.6, belly, x, 0, z, leg(x, z));
   k.box(0.5, 1.7, 0.5, ear, -2.3, 2.3, 0, { rz: 0.6 });
 }
 registerItem('pup', { r: 2.8, h: 5, label: 'Dog' }, [

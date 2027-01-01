@@ -15,6 +15,7 @@ const RED = 0xc63a32, BLUE = 0x2f5fa8, GOLD = 0xe8ae3c, WHITE = 0xf7f0de, CREAM 
 const WOOD = 0xa9733f, WOOD_L = 0xcb9858, WOOD_D = 0x74492a, IRON = 0x3c4350, STEEL = 0xb3bdc7, STEEL_D = 0x8893a0;
 const LEAF = 0x4f9d3a, LEAF_D = 0x387c33, LEAF_L = 0x7dbb41, MOSS = 0x7fa548, TRUNK = 0x7a4e2f;
 const WATER = 0x3fa0d6, WATER_L = 0x8fd4f0, SOIL = 0x6b4a30, BLACK = 0x2a2629, GLOW = 0xffb13b, FIRE = 0xf26a1f;
+const BOOT = 0x4f3220;
 const PINK = 0xea7f9f, VIOLET = 0x7d4f9f, GREEN = 0x2f8a5c;
 const HERALD = [RED, BLUE, 0x2f8a5c, 0xe0932a, 0x7d4f9f, 0x2b93a0];
 
@@ -65,26 +66,30 @@ function flame(k, x, y, z, s) {
 function person(k, p) {
   const L = k.lite, paint = c => c == null ? { c: 0xffffff, tint: true } : { c, tint: false };
   const t = paint(p.top), hr = 1.75;
+  // Left leg and right arm go forward together (+z is the left side). Under a
+  // robe only the feet show
+  const leg = z => ({ swing: { x: 0, y: 3.3, a: z * 0.52 } });
+  const feet = () => { for (const z of [1, -1]) k.box(1.5, 0.7, 0.9, BOOT, 1.4, 0.05, z, { swing: { x: 0, y: 3.5, a: z * 0.5 } }); };
   if (L) {
-    if (p.robe !== undefined) { const r = paint(p.robe); k.cyl(1.2, 2.5, 6.2, r.c, 0, 0, 0, { seg: 5, tint: r.tint }); }
-    else { k.box(1.7, 3.2, 2.6, p.pants, 0, 0, 0); k.box(2.4, 3.4, 4.6, t.c, 0, 3, 0, { tint: t.tint, taper: 0.8 }); }
+    if (p.robe !== undefined) { const r = paint(p.robe); k.cyl(1.2, 2.5, 5.8, r.c, 0, 0.4, 0, { seg: 5, tint: r.tint }); feet(); }
+    else {
+      for (const z of [1, -1]) k.box(1.5, 3.15, 1.2, p.pants, 0, 0.05, z * 0.75, leg(z));
+      k.box(2.4, 3.4, 4.6, t.c, 0, 3, 0, { tint: t.tint, taper: 0.8 });
+    }
     k.box(2.8, 2.9, 2.8, p.skin, 0.2, 6.3, 0);
     k.box(3.3, 1.5, 3.3, p.hat || p.hair, -0.25, 8.3, 0, { taper: 0.75 });
     return;
   }
   if (p.robe !== undefined) {
     const r = paint(p.robe);
-    k.cyl(1.35, p.hem ? 2.35 : 2.5, 4.4, r.c, 0, 0, 0, { seg: 6, tint: r.tint });
-    if (p.hem) k.cyl(2.35, 2.55, 0.7, p.hem, 0, 0, 0, { seg: 6 });
-  } else {
-    k.box(1.3, 3.3, 1.35, p.pants, 0.55, 0.05, 0.85, { rz: 0.24 });
-    k.box(1.3, 3.3, 1.35, p.pants, -0.55, 0.05, -0.85, { rz: -0.24 });
-  }
+    k.cyl(1.35, p.hem ? 2.35 : 2.5, 4, r.c, 0, 0.4, 0, { seg: 6, tint: r.tint });
+    if (p.hem) k.cyl(2.35, 2.55, 0.7, p.hem, 0, 0.4, 0, { seg: 6 });
+    feet();
+  } else for (const z of [1, -1]) k.box(1.3, 3.3, 1.35, p.pants, 0, 0.05, z * 0.8, leg(z));
   k.box(2.2, 3.5, 3.3, t.c, 0, 3, 0, { tint: t.tint, taper: 0.85 });
   if (p.belt) k.box(2.35, 0.6, 3.45, p.belt, 0, 3.5, 0);
   const st = t.tint && !p.sleeve, sc = p.sleeve || t.c;
-  k.box(1, 3.1, 1, sc, -0.4, 3.2, 2.05, { rz: -0.4, tint: st });
-  k.box(1, 3.1, 1, sc, 0.4, 3.2, -2.05, { rz: 0.4, tint: st });
+  for (const z of [1, -1]) k.box(1, 3.1, 1, sc, 0, 3.2, z * 2.05, { tint: st, swing: { x: 0, y: 6.2, a: -z * 0.38 } });
   k.ball(hr, p.skin, 0.25, 6.2, 0, { seg: 6 });
   if (!p.hat) k.ball(hr * 1.13, p.hair, -0.38, 6.7, 0, { seg: 6, sy: 0.9 });
 }
@@ -111,7 +116,8 @@ registerItem('mdlady', { r: 3, h: 10, label: 'Lady' }, [
   // headscarf and basket
   k => { person(k, { skin: 0xe0a578, robe: 0x3c8f5a, top: 0xc98a3a, hat: WHITE });
     if (!k.lite) { k.ball(2, WHITE, -0.35, 6.2, 0, { seg: 7 }); k.box(0.5, 3, 2.2, WHITE, 1.5, 0.8, 0, { rz: 0.18 }); }
-    k.box(1.7, 1.1, 1.2, WOOD_L, 0.9, 2.5, 2.1); if (!k.lite) k.box(1.3, 0.5, 0.9, RED, 0.9, 3.5, 2.1); },
+    const held = { swing: { x: 0, y: 6.2, a: -0.38 } };
+    k.box(1.7, 1.1, 1.2, WOOD_L, 0.5, 2.5, 2.1, held); if (!k.lite) k.box(1.3, 0.5, 0.9, RED, 0.5, 3.5, 2.1, held); },
 ], { clutter: true });
 
 registerItem('mdmonk', { r: 3, h: 10, label: 'Monk' }, [
@@ -139,12 +145,11 @@ function knightTop(k, x, y) {
   k.box(1, 1.8, 0.9, 0xffffff, x - 0.5, y + 6, 0, { tint: true, rz: 0.3, taper: 1.5 });   // plume
   if (L) return;
   k.panes('e', { w: 2.2, h: 0.55, gap: 0.01, color: BLACK, lit: 0 }, x + 1.4, y + 4.8, 0);
-  for (const s of [-1, 1]) k.box(1.2, 3, 1.1, STEEL_D, x + 0.45, y + 0.3, s * 2, { rz: 0.5 });
+  // The right arm swings as it walks; the left one carries the shield
+  for (const s of [-1, 1]) k.box(1.2, 3, 1.1, STEEL_D, x + 0.45, y + 0.3, s * 2, { rz: 0.5, swing: s < 0 ? { x, y: y + 3.2, a: 0.3 } : null });
 }
 registerItem('mdknight', { r: 3.2, h: 11, label: 'Knight' }, [k => {
-  if (k.lite) k.box(1.9, 3.2, 2.8, STEEL_D, 0, 0, 0);
-  else { k.box(1.3, 3.4, 1.4, STEEL_D, 0.55, 0.05, 0.85, { rz: 0.2 }); k.box(1.3, 3.4, 1.4, STEEL_D, -0.55, 0.05, -0.85, { rz: -0.2 });
-    }
+  for (const z of [1, -1]) k.box(k.lite ? 1.6 : 1.3, k.lite ? 3.15 : 3.4, k.lite ? 1.2 : 1.4, STEEL_D, 0, 0.05, z * 0.8, { swing: { x: 0, y: 3.4, a: z * 0.5 } });
   knightTop(k, 0, 3.1);
   shield(k, 0.3, 4.3, 2.5, 1.3, WHITE, WHITE, 0, true);
 }], { tints: HERALD, clutter: true });
@@ -152,15 +157,14 @@ registerItem('mdknight', { r: 3.2, h: 11, label: 'Knight' }, [k => {
 // ---- Animals ------------------------------------------------------------------------
 /** Four legs, or one block of them in lite. */
 function legs(k, xs, z, h, w, color, foot) {
-  if (k.lite) { k.box(xs[1] - xs[0] + w, h, z * 2 + w, color, (xs[0] + xs[1]) / 2, 0, 0, { taper: 1 }); return; }
-  for (const x of xs) for (const s of [-1, 1]) k.box(w, h, w, color, x, 0, s * z);
-  if (foot && false) for (const x of xs) k.box(w + 0.25, 0.7, z * 2 + w + 0.25, foot, x, 0, 0);
+  for (const x of xs) for (const s of [-1, 1])            // diagonal legs together
+    k.box(w, h - 0.05, w, color, x, 0.05, s * z, { swing: { x, y: h, a: (x === xs[1]) === (s > 0) ? 0.5 : -0.5 } });
 }
 /** Horse, nose to +x; s: size; cover: [color, tint] for a cloth to the knees. */
 function horse(k, c, mane, x, s, cover) {
   const L = k.lite, b = (w, h, d, col, X, y, z, o) => k.box(w * s, h * s, d * s, col, x + X * s, y * s, z * s, o);
-  if (L) b(5.2, 3.5, 2.2, c, -0.7, 0, 0);
-  else for (const [X, z, q] of [[1.6, 0.95, 0.16], [1.9, -0.95, -0.2], [-3, 0.95, -0.2], [-2.7, -0.95, 0.16]]) b(1, 3.9, 1, c, X, 0, z, { rz: q });
+  for (const [X, z] of [[1.75, 0.95], [1.75, -0.95], [-2.85, 0.95], [-2.85, -0.95]])   // diagonal legs together
+    b(1, L ? 3.45 : 3.9, 1, c, X, L ? 0.05 : 0, z, { swing: { x: x + X * s, y: 3.5 * s, a: (X > 0) === (z > 0) ? 0.45 : -0.45 } });
   b(6.6, 3, 3, c, -0.6, 3.2, 0, { bevel: 0.8 * s });
   b(1.8, 4.2, 1.8, c, 3, 4.7, 0, { rz: -0.5 });
   b(3.3, 1.8, 1.7, c, 4.9, 7.3, 0, { rz: -0.4, bevel: 0.4 * s });
@@ -175,9 +179,9 @@ registerItem('mdgoose', { r: 1.8, h: 4, label: 'Goose' }, [[0xfbf7ea, 0xe4e0d0, 
   k.ball(0.95, c, -0.2, k.lite ? 0.1 : 0.45, 0, { seg: s, sx: 1.25, sy: k.lite ? 1.1 : 0.9 });
   k.box(0.6, 2, 0.6, c, 0.85, 1.4, 0, { rz: -0.15 }); k.ball(0.55, c, 1.05, 2.9, 0, { seg: k.lite ? 4 : 5 });
   k.box(0.6, 0.3, 0.45, beak, 1.45, 3.2, 0);
+  for (const z of [1, -1]) k.box(0.7, 0.7, 0.35, beak, 0, 0.05, z * 0.4, { swing: { x: 0, y: 1.1, a: z * 0.7 } });
   if (k.lite) return;
   k.box(1.3, 0.7, 0.3, w, -0.4, 1, 0.85); k.box(1.3, 0.7, 0.3, w, -0.4, 1, -0.85); k.box(0.7, 0.4, 0.9, w, -1.5, 1.4, 0, { rz: -0.5 });
-  k.box(0.6, 0.6, 1.3, beak, 0, 0, 0);
 }), { clutter: true });
 
 registerItem('mdchick', { r: 1.3, h: 2, label: 'Chicken' }, [[0xfbd03e, 0xf0b526, 0xfbd03e], [0xb5602c, 0x8a4520, 0xc63a32]].map(([c, w, comb], i) => k => {
@@ -386,7 +390,8 @@ registerItem('mdhay', { r: 5.6, h: 7, label: 'Haystack' }, [
 
 function donkey(k, x) {
   const c = 0x9a8f86, b = (w, h, d, col, X, y, z, o) => k.box(w, h, d, col, x + X, y, z, o);
-  if (k.lite) b(3.4, 2.4, 1.5, 0x6f6660, -0.2, 0, 0); else for (const X of [-1.6, 1.1]) for (const s of [-1, 1]) b(0.8, 2.6, 0.8, 0x6f6660, X, 0, s * 0.65, { rz: s * 0.15 });
+  for (const X of [-1.6, 1.1]) for (const s of [-1, 1])             // diagonal legs together
+    b(0.8, k.lite ? 2.45 : 2.6, 0.8, 0x6f6660, X, k.lite ? 0.05 : 0, s * 0.65, { swing: { x: x + X, y: 2.5, a: (X > 0) === (s > 0) ? 0.45 : -0.45 } });
   b(4.4, 2.1, 2.1, c, -0.3, 2.2, 0, { bevel: 0.5 }); b(1.3, 2.4, 1.2, c, 2, 3.2, 0, { rz: -0.5 }); b(2.2, 1.3, 1.2, c, 3, 4.8, 0, { rz: -0.35 });
   if (k.lite) return;
   b(0.8, 1, 1.25, WHITE, 3.9, 4.4, 0, { rz: -0.35 }); for (const s of [-1, 1]) b(0.45, 1.8, 0.5, 0x6f6660, 2.3, 5.7, s * 0.45, { rz: 0.25, rx: s * 0.2 });

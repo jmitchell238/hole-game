@@ -1,212 +1,28 @@
-// The Island level: open water dotted with randomly generated islands — a big
-// home island for the player, villages, palm groves, rocky islets, and boats
-// moored offshore. Every match rolls a new archipelago.
+// The Island level. js/levels/island-plan.js rolls a new archipelago every match
+// (where the coasts run, which place is where, every item, what sails, swims and
+// strolls, and the painted sea and sand); this file hands it to the game. How to
+// add a level: see city.js.
 (function () {
 
-let WORLD;
-let islands = [];   // { x, z, R, a3, p3, a7, p7 }
+let plan = null;
 
-// Island palette: tropical colors, sand and ocean
-const ISLAND_PALETTE = {
-  primary:   0xf5deb3,    // sand/tan buildings
-  accent1:   0x2ecc71,    // tropical green (plants/roofs)
-  accent2:   0x3498db,    // bright turquoise (water/glass)
-  dark:      0x34495e,    // dark teal (shadows)
-  ground:    0xd4a574,    // sandy ground
-  sky:       0x87ceeb,    // sky blue
-};
-
-// Distance from island center to its shoreline in direction theta — a wobbly
-// circle, so every island is a different blob.
-function shoreR(isl, theta) {
-  return isl.R * (0.8 + isl.a3*Math.sin(3*theta + isl.p3)
-                      + isl.a7*Math.sin(7*theta + isl.p7));
-}
-
-// Random point within `frac` of the way from center to shore.
-function randPointOn(isl, frac) {
-  const th = rand(0, Math.PI*2);
-  const rr = Math.sqrt(Math.random()) * frac * shoreR(isl, th);
-  return [isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr];
-}
-
+// world, spawns, zones, movers and loops are rolled every match.
 function generate() {
-  WORLD = Math.round(rand(1400, 1700));
-  islands = [];
-  const want = 25 + ((Math.random()*10)|0);     // 25–35 islands
-  let guard = 2500;
-  while (islands.length < want && guard-- > 0) {
-    let R;
-    if (islands.length === 0) R = rand(200, 260);      // home village
-    else {
-      const roll = Math.random();
-      if (roll < 0.25) R = rand(30, 55);              // rocky islets (20%)
-      else if (roll < 0.45) R = rand(90, 150);        // atolls (20%)
-      else if (roll < 0.70) R = rand(70, 125);        // palm groves (25%)
-      else R = rand(130, 190);                         // villages (35%)
-    }
-    const x = rand(-WORLD + R + 40, WORLD - R - 40);
-    const z = rand(-WORLD + R + 40, WORLD - R - 40);
-    if (islands.some(o => dist(x, z, o.x, o.z) < (R + o.R) * 0.8)) continue;
-    const isl = { x, z, R,
-      a3: rand(0.08, 0.16), p3: rand(0, 7),
-      a7: rand(0.04, 0.09), p7: rand(0, 7) };
-    if (Math.random() < 0.2 && R >= 90 && R <= 150) isl.atoll = true;
-    islands.push(isl);
-  }
-  this.world = WORLD;
-  const home = islands[0];
-  this.playerSpawn = [home.x, home.z];
-  const spots = [];                              // bots: >=4 within 900 of home
-  for (let i = 0; i < 7; i++) {
-    let isl;
-    if (i < 4) {                                 // first 4 bots near home
-      const candidates = islands.filter(o => dist(o.x, o.z, home.x, home.z) < 900);
-      isl = candidates.length ? pick(candidates) : islands[1 + (i % (islands.length - 1))];
-    } else {
-      isl = islands[1 + (i % (islands.length - 1))];
-    }
-    spots.push(randPointOn(isl, 0.5));
-  }
-  this.botSpawns = spots;
+  plan = planIsland(() => rand(0, 1));
+  this.world = plan.world;
+  this.playerSpawn = plan.playerSpawn;
+  this.botSpawns = plan.botSpawns;
+  this.movers = plan.movers;
+  this.loops = plan.loops;
+  this.zones = plan.zones;
 }
 
-// Water with gradient + glints, islands with multi-band beaches, atolls, open garnish.
-function islandGroundTexture() {
-  const S = 4096;
-  return canvasTex(S, S, g => {
-    const sc = S / (2*WORLD);
-    const X = w => (w + WORLD) * sc;
-
-    // Water: radial gradient (deep → mid → hint teal center)
-    const gx = S/2, gy = S/2, gr = Math.min(S, (WORLD*3)*sc);
-    const grad = g.createRadialGradient(gx, gy, 0, gx, gy, gr);
-    grad.addColorStop(0, '#2e6d8e');     // teal center
-    grad.addColorStop(0.5, '#2e6d8e');   // mid
-    grad.addColorStop(1, '#1d4e6e');     // deep navy edges
-    g.fillStyle = grad;
-    g.fillRect(0, 0, S, S);
-
-    // Wave glints (600 arcs, alpha .04–.09)
-    for (let i = 0; i < 600; i++) {
-      const alpha = rand(0.04, 0.09);
-      g.strokeStyle = `rgba(255,255,255,${alpha})`;
-      g.lineWidth = rand(2, 3.5);
-      const wx = Math.random()*S, wy = Math.random()*S;
-      g.beginPath(); g.arc(wx, wy, rand(8, 26), Math.PI*0.15, Math.PI*0.85);
-      g.stroke();
-    }
-
-    const blob = (isl, frac, fill) => {
-      g.fillStyle = fill; g.beginPath();
-      for (let a = 0; a <= 72; a++) {
-        const th = a/72*Math.PI*2, rr = frac*shoreR(isl, th);
-        const px = X(isl.x + Math.cos(th)*rr), py = X(isl.z + Math.sin(th)*rr);
-        a ? g.lineTo(px, py) : g.moveTo(px, py);
-      }
-      g.closePath(); g.fill();
-    };
-
-    const pathLine = (isl, th, frac) => {
-      const r = shoreR(isl, th)*frac;
-      return [isl.x + Math.cos(th)*r, isl.z + Math.sin(th)*r];
-    };
-
-    for (const isl of islands) {
-      if (isl.atoll) {
-        // Atoll: shallows + foam + beach ring
-        blob(isl, 1.30, '#4b93ae');                     // outer shallow
-        blob(isl, 1.16, '#5fb4c4');                     // inner shallow/turq
-
-        // White foam at beach edge
-        g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 3;
-        g.beginPath();
-        for (let a = 0; a <= 72; a++) {
-          const th = a/72*Math.PI*2, rr = shoreR(isl, th);
-          const px = X(isl.x + Math.cos(th)*rr), py = X(isl.z + Math.sin(th)*rr);
-          a ? g.lineTo(px, py) : g.moveTo(px, py);
-        }
-        g.closePath(); g.stroke();
-
-        blob(isl, 1.0,  '#e2cf9a');                     // beach
-
-        // Lagoon fill (0.55× and 0.45×)
-        blob(isl, 0.55, '#3f96b0');
-        blob(isl, 0.45, '#2e7d9a');
-      } else {
-        // Regular island: 4 bands
-        blob(isl, 1.30, '#4b93ae');                     // outer shallow
-        blob(isl, 1.16, '#5fb4c4');                     // inner shallow/turq
-
-        // White foam at beach edge
-        g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = 3;
-        g.beginPath();
-        for (let a = 0; a <= 72; a++) {
-          const th = a/72*Math.PI*2, rr = shoreR(isl, th);
-          const px = X(isl.x + Math.cos(th)*rr), py = X(isl.z + Math.sin(th)*rr);
-          a ? g.lineTo(px, py) : g.moveTo(px, py);
-        }
-        g.closePath(); g.stroke();
-
-        blob(isl, 1.0,  '#e2cf9a');                     // beach
-
-        // Grass: base #7cbf6b + darker patch for R>60
-        if (isl.R > 60) {
-          blob(isl, 0.68, '#7cbf6b');                   // base grass
-          blob(isl, 0.42, '#63a857');                   // darker inner
-        } else {
-          blob(isl, 0.68, '#7cbf6b');                   // grass
-        }
-
-        // Village islands: 2–3 sandy paths
-        if (isl.R >= 130) {
-          const pathCount = 2 + ((Math.random()*2)|0);
-          for (let p = 0; p < pathCount; p++) {
-            const th = Math.random()*Math.PI*2;
-            const [px, pz] = pathLine(isl, th, 0.85);
-            g.strokeStyle = '#d9c28e'; g.lineWidth = 6;
-            g.beginPath();
-            g.moveTo(X(isl.x), X(isl.z));
-            g.lineTo(X(px), X(pz));
-            g.stroke();
-          }
-        }
-      }
-    }
-
-    // Open water garnish: coral/reef patches
-    for (let c = 0; c < 10; c++) {
-      let x, z, tries = 20;
-      do {
-        x = rand(-WORLD + 120, WORLD - 120);
-        z = rand(-WORLD + 120, WORLD - 120);
-      } while (tries-- > 0 && islands.some(i => dist(x, z, i.x, i.z) < i.R*2));
-
-      const colors = ['#d98f8f', '#7fd0c9', '#e8d9a0'];
-      for (let d = 0; d < 12; d++) {
-        const dx = x + rand(-40, 40), dz = z + rand(-40, 40);
-        g.fillStyle = pick(colors);
-        g.fillRect(X(dx) - rand(1.5, 3), X(dz) - rand(1.5, 3), rand(3, 6), rand(3, 6));
-      }
-    }
-
-    // Sandbars: pale ellipses
-    for (let s = 0; s < 6; s++) {
-      let x, z, tries = 20;
-      do {
-        x = rand(-WORLD + 100, WORLD - 100);
-        z = rand(-WORLD + 100, WORLD - 100);
-      } while (tries-- > 0 && islands.some(i => dist(x, z, i.x, i.z) < i.R*1.8));
-
-      g.fillStyle = 'rgba(216, 201, 155, .55)';
-      g.beginPath();
-      g.ellipse(X(x), X(z), 40*sc, 14*sc, rand(0, Math.PI*2), 0, Math.PI*2);
-      g.fill();
-    }
-  });
+function populate(addProp) {
+  for (const o of plan.items) addProp(o.name, o.x, o.z, o.rot, { variant: o.v });
 }
 
-// ---- Island-only props ---------------------------------------------------------
+// ---- The old island props ------------------------------------------------------
+// The map no longer uses them; they stay registered because Size Lab shows them.
 const PALM_LEAF = new THREE.MeshLambertMaterial({ color: 0x3da157 });
 const HUT_WALL  = new THREE.MeshLambertMaterial({ color: 0xc9a06a });
 const THATCH    = new THREE.MeshLambertMaterial({ color: 0xb08d4f });
@@ -363,181 +179,20 @@ registerProp('lighthouse', { r: 10, h: 48 }, function () {
   return g;
 }, true);
 
-// ---- Populate --------------------------------------------------------------------
-function populate(addProp) {
-  let chestCount = 0;
-  const chestQuota = 4 + ((Math.random()*2)|0);        // 4–5 chests per map
-  let lighthousePlaced = false;
-
-  for (let idx = 0; idx < islands.length; idx++) {
-    const isl = islands[idx];
-    if (isl.atoll) continue;                            // atolls skip normal prop logic
-    const f = clamp(isl.R / 100, 0.5, 2.2);            // size factor
-    const n = base => Math.max(1, Math.round(base * f));
-
-    if (isl.R >= 130) {                                 // village island
-      const isHome = idx === 0;
-
-      // Village green: fountain or longhouse at center (leave spawn clear)
-      if (!isHome) {
-        addProp('fountain', isl.x, isl.z, 0);
-        addProp('longhouse', isl.x + rand(-18, 18), isl.z + rand(-18, 18), rand(0, Math.PI));
-      } else {
-        // Home: market ring just outside spawn clear zone
-        for (let k = 0; k < 4; k++) {
-          const th = k/4*Math.PI*2 + 0.4;
-          addProp('umbrella', isl.x + Math.cos(th)*52, isl.z + Math.sin(th)*52);
-        }
-        addProp('campfire', isl.x + 40, isl.z);
-        addProp('longhouse', isl.x - 55, isl.z + 10, Math.PI/2);
-      }
-
-      // Cottages in two rings (city-like density for a tropical village)
-      const huts = 10 + ((Math.random()*5)|0);           // 10–14
-      for (let k = 0; k < huts; k++) {
-        const th = k/huts*Math.PI*2 + rand(-0.12, 0.12);
-        const rr = isl.R * (0.28 + (k % 2) * 0.12 + rand(0, 0.04));
-        addProp('hut', isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr, th + Math.PI);
-      }
-
-      // Market stalls / life around the green
-      for (let k = 0; k < n(6); k++) addProp('bench', ...randPointOn(isl, 0.45));
-      for (let k = 0; k < n(5); k++) addProp('umbrella', ...randPointOn(isl, 0.75));
-      for (let k = 0; k < 2; k++) addProp('campfire', ...randPointOn(isl, 0.4));
-      for (let k = 0; k < n(22); k++) {
-        const [px, pz] = randPointOn(isl, 0.85);
-        if (isHome && dist(px, pz, isl.x, isl.z) < 40) continue;
-        addProp('person', px, pz);
-      }
-      for (let k = 0; k < n(22); k++) addProp('palm', ...randPointOn(isl, 0.92));
-      for (let k = 0; k < n(6); k++)  addProp('tree', ...randPointOn(isl, 0.55));
-      for (let k = 0; k < n(16); k++) addProp('bush', ...randPointOn(isl, 0.82));
-      for (let k = 0; k < n(8); k++)  addProp('rock', ...randPointOn(isl, 0.96));
-      for (let k = 0; k < n(4); k++)  addProp('dog', ...randPointOn(isl, 0.8));
-      for (let k = 0; k < n(4); k++)  addProp('driftwood', ...randPointOn(isl, 0.96));
-
-      // 1–2 piers with boats stacked at the dock
-      const pierCount = 1 + (Math.random() < 0.55 ? 1 : 0);
-      for (let p = 0; p < pierCount; p++) {
-        const th = (p / pierCount) * Math.PI * 2 + rand(-0.2, 0.2) + (isHome ? 0.8 : 0);
-        const rr = shoreR(isl, th) * 1.05;
-        addProp('pier', isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr, -th);
-        for (let b = 0; b < 2; b++) {
-          const boatRr = rr + 12 + b * 10;
-          addProp('boat', isl.x + Math.cos(th)*boatRr, isl.z + Math.sin(th)*boatRr, -th + rand(-0.2, 0.2));
-        }
-      }
-
-      // One lighthouse on the first large non-home village (or home if none)
-      if (!lighthousePlaced && (idx === 1 || (idx === 0 && islands.filter(i => i.R >= 130).length === 1))) {
-        const th = rand(0, Math.PI*2);
-        const rr = shoreR(isl, th) * 0.72;
-        addProp('lighthouse', isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr, -th);
-        lighthousePlaced = true;
-      }
-
-    } else if (isl.R >= 60) {                           // palm-grove island
-      for (let k = 0; k < n(20); k++) addProp('palm', ...randPointOn(isl, 0.92));
-      for (let k = 0; k < n(14); k++) addProp('bush', ...randPointOn(isl, 0.85));
-      for (let k = 0; k < n(6); k++)  addProp('rock', ...randPointOn(isl, 0.96));
-      for (let k = 0; k < n(8); k++)  addProp('person', ...randPointOn(isl, 0.8));
-      for (let k = 0; k < n(4); k++)  addProp('tree', ...randPointOn(isl, 0.55));
-      for (let k = 0; k < n(2); k++)  addProp('dog', ...randPointOn(isl, 0.7));
-      // Beach camp cluster
-      addProp('hut', ...randPointOn(isl, 0.35));
-      if (isl.R > 85) addProp('hut', ...randPointOn(isl, 0.4));
-      for (let k = 0; k < 3; k++) addProp('umbrella', ...randPointOn(isl, 0.88));
-      addProp('campfire', ...randPointOn(isl, 0.45));
-      for (let k = 0; k < 2; k++) addProp('driftwood', ...randPointOn(isl, 0.95));
-      if (Math.random() < 0.35 && !lighthousePlaced) {
-        addProp('lighthouse', ...randPointOn(isl, 0.55));
-        lighthousePlaced = true;
-      }
-
-    } else {                                            // rocky islet
-      addProp('palm', isl.x + rand(-6, 6), isl.z + rand(-6, 6));
-      for (let k = 0; k < 2 + ((Math.random()*2)|0); k++)
-        addProp('rock', ...randPointOn(isl, 0.7));
-      if (Math.random() < 0.55) addProp('person', ...randPointOn(isl, 0.5));
-      if (Math.random() < 0.45) addProp('driftwood', ...randPointOn(isl, 0.8));
-
-      // Islets may hold treasure chests
-      if (chestCount < chestQuota && Math.random() < 0.55) {
-        addProp('chest', ...randPointOn(isl, 0.5));
-        chestCount++;
-      }
-    }
-
-    // Boats moored just offshore (not atolls).
-    if (!isl.atoll && isl.R >= 60) {
-      const nb = 3 + ((Math.random()*2)|0);
-      for (let k = 0; k < nb; k++) {
-        const th = rand(0, Math.PI*2);
-        const rr = shoreR(isl, th) * rand(1.12, 1.32);
-        addProp('boat', isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr, -th);
-      }
-    }
-  }
-
-  // Atolls: dense ring of palms/rocks, lagoon fleet, occasional hut
-  for (const isl of islands.filter(i => i.atoll)) {
-    for (let k = 0; k < 10; k++) {
-      const th = k/10*Math.PI*2 + rand(-0.1, 0.1);
-      const rr = shoreR(isl, th) * rand(0.68, 0.9);
-      addProp('palm', isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr);
-    }
-    for (let k = 0; k < 6; k++) {
-      const [rx, rz] = randPointOn(isl, 0.82);
-      addProp('rock', rx, rz);
-    }
-    for (let k = 0; k < 3; k++) addProp('bush', ...randPointOn(isl, 0.8));
-    if (Math.random() < 0.65) addProp('hut', ...randPointOn(isl, 0.78));
-    if (Math.random() < 0.5) addProp('campfire', ...randPointOn(isl, 0.75));
-    const boatCount = 2 + ((Math.random()*2)|0);
-    for (let b = 0; b < boatCount; b++) {
-      const [bx, bz] = randPointOn(isl, 0.32);
-      addProp('boat', bx, bz);
-    }
-    // Outer reef boats
-    for (let b = 0; b < 2; b++) {
-      const th = rand(0, Math.PI*2);
-      const rr = shoreR(isl, th) * 1.2;
-      addProp('boat', isl.x + Math.cos(th)*rr, isl.z + Math.sin(th)*rr, -th);
-    }
-  }
-
-  // Guarantee a lighthouse somewhere if none placed yet
-  if (!lighthousePlaced) {
-    const big = islands.find(i => !i.atoll && i.R >= 90) || islands[0];
-    addProp('lighthouse', ...randPointOn(big, 0.55));
-  }
-
-  // Open-water boats (keep ocean readable, not empty)
-  for (let k = 0; k < 34; k++) {
-    let x, z, tries = 40;
-    do {
-      x = rand(-WORLD + 60, WORLD - 60);
-      z = rand(-WORLD + 60, WORLD - 60);
-    } while (tries-- > 0 && islands.some(i => dist(x, z, i.x, i.z) < i.R*1.45));
-    addProp('boat', x, z);
-  }
-}
-
+// A bright tropical morning: turquoise sky, warm sun, sea-green bounce light.
 registerLevel({
   id: 'island',
   name: 'Island',
-  palette: ISLAND_PALETTE,
-  sky: 0x8fd3f2,
-  fog: [900, 3200],
-  hemi: [0xe4f6ff, 0x3f8a8f, 1.0],
-  sunColor: 0xfff6dd,
-  soil: ['#c9b076', '#5f5233'],
-  skirtColor: 0x1e4f66,
+  sky: 0xa6e6f7,
+  hemi: [0xeafcff, 0x63b7ae, 0.9],
+  sunColor: 0xfff0c8,
+  soil: ['#c99a55', '#3f2a1c'],
+  skirtColor: ISLAND_COLORS.deep,
+  paintPad: ISLAND_PAD,
   progressLabel: 'Islands devoured',
-  matchTime: 240,
-  // world, playerSpawn, and botSpawns are rolled by generate() every match.
+  startR: 8,
   generate,
-  createGroundTexture: islandGroundTexture,
+  paintGround(p) { plan.paint(p); },
   populate,
 });
 

@@ -1,10 +1,11 @@
 // Things that move along loops: cars and people. A level that returns
 // `movers` and `loops` (see js/levels/city-plan.js) gets traffic; nothing else
 // needs to know about it.
-//   movers: [{ name, loop, s, speed, walk, headX }]
+//   movers: [{ name, loop, s, speed, walk }]
+//     Everything that moves is drawn looking along +x (js/items/*.js).
 //     loop: index into loops; s: where on it; speed: units a second, below 0 = the other way round
-//     walk: strolls with a small bob and passes others; without it a car, which keeps its distance
-//     headX: an animal drawn with its head along +x (people are drawn facing +z)
+//     walk: strolls and passes others; without it a car, which keeps its distance
+//     Legs and arms (`swing`, js/kit.js) swing with the distance covered: o.stride
 //     roll: a walker that rolls along on the ground: its radius (tumbleweeds)
 //     train: cars with the same number are coupled, nose to tail; engine: true = the one that pulls.
 //       A car that is swallowed leaves a gap, which the ones behind close; without
@@ -79,8 +80,12 @@ function trafficStart(level, addProp) {
     loopPose(loop, m.s, _pose);
     const o = addProp(m.name, _pose.x, _pose.z, 0, m.v === undefined ? undefined : { variant: m.v });
     if (!o) continue;              // thinned out in Performance mode
-    const mover = { o, loop, s: ((m.s % loop.length) + loop.length) % loop.length, speed: m.speed, walk: !!m.walk, headX: !!m.headX,
+    const mover = { o, loop, s: ((m.s % loop.length) + loop.length) % loop.length, speed: m.speed, walk: !!m.walk,
       roll: m.roll, train: m.train, engine: !!m.engine, pace: 1 };
+    // Distance per whole step; 0 = no legs. Nobody starts in step with the next one
+    const legs = o.mesh.geometry && o.mesh.geometry.userData.stride;
+    mover.cycle = legs ? (KIT[m.name].stride || legs) : 0;
+    o.stride = mover.cycle ? (mover.s / mover.cycle % 1) * Math.PI * 2 : 0;
     poseMover(mover);
     if (o.batched) {                // what it takes to put the same item back
       mover.mesh = o.mesh;
@@ -144,7 +149,7 @@ function bringBack(m) {
   o.dead = o.falling = o.swallowed = o.free = o.committed = o.settling = false;
   o._inTipping = o._teetering = false;
   o.hole = o._tipHole = null;
-  o._lx = o._lz = o._tipTarget = o._sink = o.vy = o.age = o.spin = 0;
+  o._lx = o._lz = o._tipTarget = o._fade = o.vy = o.age = o.spin = 0;
   o.mesh = m.mesh;
   o.mesh.rotation.x = o.mesh.rotation.z = 0;
   o.mesh.position.y = o.baseY;
@@ -158,14 +163,17 @@ function bringBack(m) {
   return true;
 }
 
-function poseMover(m) {
+/** Stand a mover at its place on the loop. step: how far it has just come. */
+function poseMover(m, step) {
   const o = m.o, mesh = o.mesh, p = loopPose(m.loop, m.s, _pose);
   o.x = p.x; o.z = p.z;
+  if (step && m.cycle) o.stride = (o.stride + Math.abs(step) / m.cycle * Math.PI * 2) % (Math.PI * 2);
   mesh.position.x = p.x; mesh.position.z = p.z;
-  if (m.walk) {                    // fronts of people look along +z, cars along +x
-    mesh.position.y = o.baseY + Math.abs(Math.sin(m.s * 0.55)) * 0.7;
+  if (m.walk) {
+    // With legs: a little lower at full stretch, twice a step. Without: it bounces along
+    mesh.position.y = o.baseY + (m.cycle ? (1 - Math.abs(Math.sin(o.stride))) * 0.22 : Math.abs(Math.sin(m.s * 0.55)) * 0.7);
     const dx = m.speed < 0 ? -p.dx : p.dx, dz = m.speed < 0 ? -p.dz : p.dz;
-    mesh.rotation.y = m.headX ? Math.atan2(-dz, dx) : Math.atan2(dx, dz);
+    mesh.rotation.y = Math.atan2(-dz, dx);
     if (m.roll) {                  // turned about its middle, with a hop now and then
       const a = Math.abs(m.s) / m.roll, c = m.roll;
       mesh.rotation.order = 'YXZ'; mesh.rotation.z = -a % (Math.PI * 2);
@@ -196,7 +204,7 @@ function trafficUpdate(dt) {
     }
     if (_held(o)) continue;
     m.s += m.speed * dt;
-    poseMover(m); gridMove(o);
+    poseMover(m, m.speed * dt); gridMove(o);
   }
   for (let l = 0; l < _lanes.length; l++) {
     const list = _lanes[l].list, len = _lanes[l].loop.length;
@@ -217,7 +225,7 @@ function trafficUpdate(dt) {
       }
       if (!step) continue;
       m.s += step; if (m.s >= len) m.s -= len;
-      poseMover(m); gridMove(o);
+      poseMover(m, step); gridMove(o);
     }
   }
 }

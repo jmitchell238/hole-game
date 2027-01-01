@@ -152,22 +152,26 @@ function folk(k, p) {
   const box = (w, h, d, c, x, y, z, o) => k.box(w * s, h * s, d * s, c, x * s, y * s, z * s, o);
   const cyl = (a, b, h, c, x, y, z, seg) => k.cyl(a * s * big, b * s * big, h * s * big, c, x * s, y * s, z * s, { seg });
   const hair = p.hair || 0x5a3820;
+  // Left leg and right arm go forward together (+z is the left side). A skater
+  // glides: shorter, slower strokes
+  const leg = (z, a) => ({ swing: { x: 0, y: 3.2 * s, a: z * (a || 0.52) } }), arm = z => ({ swing: { x: 0, y: 5.9 * s, a: -z * 0.38 } });
   if (k.lite) {
-    box(1.9, 3, 2.7, p.pants, 0, 0, 0);
+    for (const z of [1, -1]) box(1.6, 2.95, 1.3, p.pants, 0, 0.05, z * 0.75, leg(z, p.glide && 0.3));
     box(2.8, 3.8, 4.7, coat, 0, 2.5, 0, { taper: 0.72, tint });
     box(2.7 * big, 2.5 * big, 2.7 * big, p.skin, 0.25, 6, 0);
     box(3.3 * big, 1.9 * big, 3.3 * big, p.hatColor, -0.1, 6 + 1.9 * big, 0, { taper: 0.66 });
     return;
   }
   if (p.glide) {                                   // pushing off with the back leg
-    box(1.3, 3.2, 1.35, p.pants, 0.5, 0.55, 0.6, { rz: -0.12 }); box(1.3, 3.2, 1.35, p.pants, -1, 1.1, -0.6, { rz: -0.8 });
-    box(2.7, 0.55, 0.6, NIGHT, 0.7, 0, 0.6); box(1.9, 0.55, 0.6, NIGHT, -2, 0.9, -0.6, { rz: -0.8 });
+    box(1.3, 3.2, 1.35, p.pants, 0.5, 0.55, 0.6, Object.assign({ rz: -0.12 }, leg(1, 0.3)));
+    box(1.3, 3.2, 1.35, p.pants, -1, 1.1, -0.6, Object.assign({ rz: -0.8 }, leg(-1, 0.3)));
+    box(2.7, 0.55, 0.6, NIGHT, 0.7, 0, 0.6, leg(1, 0.3)); box(1.9, 0.55, 0.6, NIGHT, -2, 0.9, -0.6, Object.assign({ rz: -0.8 }, leg(-1, 0.3)));
     box(2.6, 3.9, 3.4, coat, 0.1, 2.8, 0, { taper: 0.82, tint, rz: -0.22 });
     box(1, 2.7, 1, coat, 0.2, 3.7, 2, { rx: -0.95, tint }); box(1, 2.7, 1, coat, 0.2, 3.7, -2, { rx: 0.95, tint });
   } else {
-    box(1.35, 3.1, 1.4, p.pants, 0.55, 0.05, 0.85, { rz: 0.24 }); box(1.35, 3.1, 1.4, p.pants, -0.55, 0.05, -0.85, { rz: -0.24 });
+    for (const z of [1, -1]) box(1.35, 3.1, 1.4, p.pants, 0, 0.05, z * 0.8, leg(z));
     box(2.7, 4.1, 3.5, coat, 0, 2.3, 0, { taper: 0.82, tint });
-    box(1.1, 3.1, 1.1, coat, -0.45, 3, 2.1, { rz: -0.4, tint }); box(1.1, 3.1, 1.1, coat, 0.45, 3, -2.1, { rz: 0.4, tint });
+    for (const z of [1, -1]) box(1.1, 3.1, 1.1, coat, 0, 3, z * 2.1, Object.assign({ tint }, arm(z)));
   }
   const fx = p.glide ? 0.7 : 0.15, fy = p.glide ? 0.1 : 0;
   cyl(1.6, 1.85, 1, p.scarf, fx - 0.1, 5.7 + fy, 0, 6);
@@ -190,7 +194,7 @@ function folk(k, p) {
 
 registerItem('wiwalker', { r: 3, h: 10, label: 'Person' }, [
   k => folk(k, { skin: SKIN[0], pants: 0x35548a, scarf: MUST, hat: 'pom', hatColor: 0x2f8f60, band: MUST }),
-  k => { folk(k, { skin: SKIN[1], pants: 0x4a3a32, scarf: MUST, hat: 'fur', hatColor: RED_D, band: 0x7a4a2c }); k.box(1.9, 1.7, 0.8, LOG_D, 0.5, 1.2, -2.35); },
+  k => { folk(k, { skin: SKIN[1], pants: 0x4a3a32, scarf: MUST, hat: 'fur', hatColor: RED_D, band: 0x7a4a2c }); k.box(1.9, 1.7, 0.8, LOG_D, 0, 1.2, -2.35, { swing: { x: 0, y: 5.4, a: 0.38 } }); },
   k => { folk(k, { skin: SKIN[2], pants: 0x3a3048, scarf: WHITE, hat: 'beret', hatColor: PINK, hair: 0x2c1a14 }); gift(k, 1.9, 1.8, GREEN, WARM, 0.5, 1.4, 1.9, 0.2); },
   k => { folk(k, { skin: SKIN[0], pants: 0x2f5f52, scarf: TEAL, hat: 'muffs', hatColor: WHITE, hair: 0xd08a34 }); k.box(1.5, 2.9, 2.7, NIGHT, -1.9, 3, 0, { bevel: 0.4 }); },
   k => folk(k, { skin: SKIN[3], pants: 0x5a5f6c, scarf: ORANGE, hat: 'pom', hatColor: NIGHT, band: ORANGE }),
@@ -206,13 +210,14 @@ registerItem('wiskater', { r: 3, h: 10, label: 'Skater' }, [
   k => folk(k, { glide: true, s: 0.86, skin: SKIN[2], pants: NIGHT, scarf: WHITE, hat: 'pom', hatColor: TEAL }),
   k => folk(k, { glide: true, s: 0.86, skin: SKIN[0], pants: 0x3f3550, scarf: MUST, hat: 'muffs', hatColor: PINK, hair: 0x7a3d1c }),
   k => folk(k, { glide: true, s: 0.86, skin: SKIN[3], pants: 0x4b3a30, scarf: RED, hat: 'pom', hatColor: NIGHT, band: MUST }),
-], { tints: COATS });
+], { tints: COATS, stride: 16 });
 
 // ---- Animals ----------------------------------------------------------------------
 registerItem('wipenguin', { r: 1.7, h: 4.6, label: 'Penguin' }, [RED, MUST].map(sc => k => {
   const L = k.lite, c = 0x26344f;
-  if (L) { k.box(2, 3, 2.2, c, -0.1, 0, 0, { taper: 0.8 }); k.box(0.5, 2, 1.5, SNOW, 0.95, 0.4, 0); k.box(1.7, 1.5, 1.7, c, 0.1, 3, 0); k.box(1, 0.5, 0.7, ORANGE, 1.2, 3.3, 0); return; }
-  k.box(1.9, 0.4, 1.9, ORANGE, 0.4, 0, 0);
+  const foot = z => ({ swing: { x: 0, y: 1.3, a: z * 0.6 } });
+  for (const z of [1, -1]) k.box(L ? 1.6 : 1.9, 0.4, 0.8, ORANGE, 0.4, 0.02, z * 0.5, foot(z));
+  if (L) { k.box(2, 2.7, 2.2, c, -0.1, 0.3, 0, { taper: 0.8 }); k.box(0.5, 2, 1.5, SNOW, 0.95, 0.4, 0); k.box(1.7, 1.5, 1.7, c, 0.1, 3, 0); k.box(1, 0.5, 0.7, ORANGE, 1.2, 3.3, 0); return; }
   k.ball(1.3, c, -0.15, 0.2, 0, { seg: 7, sy: 1.25 }); k.ball(1.05, SNOW, 0.35, 0.35, 0, { seg: 6, sy: 1.2 });
   k.ball(1, c, 0.1, 2.65, 0, { seg: 6 });
   k.cyl(0.95, 1.1, 0.5, sc, 0.05, 2.55, 0, { seg: 6 });
@@ -226,10 +231,11 @@ function hound(k, c) {
   k.box(4, 1.9, 2.1, c.coat, -0.5, 1.5, 0, { bevel: 0.5 });
   k.box(1.9, 2, 2.1, c.coat, 1.5, 2.5, 0, { bevel: 0.4 });
   k.box(1, 1, 1.1, c.face, 2.4, 2.6, 0);
-  if (L) { k.box(3.2, 1.5, 1.5, c.leg, -0.4, 0, 0); k.box(1.3, 1.1, 1.1, c.tail, -1.95, 2.6, 0, { rz: -0.5 }); return; }
+  const leg = (x, z) => ({ swing: { x, y: 1.8, a: (x > -0.4) === (z > 0) ? 0.55 : -0.55 } });   // diagonal legs together
+  if (L) { for (const [x, z] of [[1, 0.5], [1, -0.5], [-1.9, 0.5], [-1.9, -0.5]]) k.box(0.75, 1.55, 0.6, c.leg, x, 0.05, z, leg(x, z)); k.box(1.3, 1.1, 1.1, c.tail, -1.95, 2.6, 0, { rz: -0.5 }); return; }
   k.box(0.35, 0.45, 0.5, BLACK, 2.85, 3.2, 0);
   for (const z of [-0.65, 0.65]) k.cyl(0, 0.55, 1, c.ear, 1.2, 3.6, z, { seg: 4, ry: PI / 4 });
-  for (const [x, z] of [[1, 0.65], [1, -0.65], [-1.9, 0.65], [-1.9, -0.65]]) k.box(0.75, 1.7, 0.7, c.leg, x, 0, z);
+  for (const [x, z] of [[1, 0.65], [1, -0.65], [-1.9, 0.65], [-1.9, -0.65]]) k.box(0.75, 1.7, 0.7, c.leg, x, 0, z, leg(x, z));
 }
 registerItem('wihusky', { r: 3, h: 5, label: 'Husky' }, [[0x56677f, RED], [0x8a5a3c, BLUE]].map(([coat, harness]) => k => {
   hound(k, { coat, face: SNOW, leg: 0xe4ecf4, ear: 0x35425a, tail: coat });
@@ -252,13 +258,14 @@ registerItem('wireindeer', { r: 5.6, h: 12, label: 'Reindeer' }, [[0x9a6238, 0xe
   k.box(1.9, 3.8, 1.9, pale, 2.5, 4.8, 0, { rz: -0.5 });
   k.box(2.9, 1.8, 2.1, c, 3.7, 7.3, 0, { bevel: 0.45, rz: -0.12 });
   k.box(2.4, 3.1, 3.3, cloth, -1, 3.8, 0);
+  const leg = (x, z) => ({ swing: { x, y: 3.9, a: (x > 0) === (z > 0) ? 0.45 : -0.45 } });   // diagonal legs together
   if (L) {
-    for (const x of [1.3, -3.3]) k.box(0.9, 3.8, 2.4, c, x, 0, 0);
+    for (const x of [1.3, -3.3]) for (const z of [0.8, -0.8]) k.box(0.9, 3.75, 0.8, c, x, 0.05, z, leg(x, z));
     for (const s of [-1, 1]) k.box(0.7, 3.6, 0.6, pale, 2.6, 8.4, s * 1.5, { rx: s * 0.5 });
     return;
   }
   k.box(0.8, 0.9, 1, 0x3a2a24, 5, 7.2, 0);
-  for (const [x, z] of [[1.3, 0.9], [1.3, -0.9], [-3.3, 0.9], [-3.3, -0.9]]) k.box(0.95, 3.9, 0.9, x > 0 ? c : 0x5d3b28, x, 0, z);
+  for (const [x, z] of [[1.3, 0.9], [1.3, -0.9], [-3.3, 0.9], [-3.3, -0.9]]) k.box(0.95, 3.9, 0.9, x > 0 ? c : 0x5d3b28, x, 0, z, leg(x, z));
   k.box(1.1, 1, 1, SNOW, -4.4, 5.5, 0); k.box(0.4, 3.2, 3.4, MUST, 0.35, 3.75, 0); k.box(0.4, 3.2, 3.4, MUST, -2.35, 3.75, 0);
   const h = 0xd9b98a;
   for (const s of [-1, 1]) {                       // antlers: a beam that forks forwards and back

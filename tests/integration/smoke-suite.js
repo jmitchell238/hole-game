@@ -1,7 +1,7 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, race rules, battle-elimination, zero console errors.
 // ?only=<comma list> of level ids and/or race_rules, eat_cost, traffic, bots, motion, pit,
-// topple, battle_elimination, stacked_building runs just those; without it everything runs.
+// topple, see_through, walk, battle_elimination, stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
 
@@ -1024,6 +1024,205 @@
     }
   }
 
+  // A tall thing too big to eat, between the camera and the hole: it stays where
+  // it is, and only the part over the hole turns see-through (batch.js, kit.js)
+  function testSeeThrough() {
+    const check = (name, ok, detail) => {
+      log('SMOKE see_through ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL see_through ' + name); fails++; }
+    };
+    const gl = renderer.getContext(), lowEnd = GFX.lowEnd, point = new THREE.Vector3();
+    try {
+      log('SMOKE section=see_through');
+      SAVE.debug = true;
+      SAVE.shadows = false;
+      SAVE.campaignLevel = 1;
+      for (const low of [false, true]) {
+        const mode = low ? 'perf_' : '';
+        GFX.lowEnd = low;
+        init(LEVELS.city);
+        for (const o of objects) destroyProp(o);
+        objects = [];
+        rebuildSpatialIndex();
+        for (const h of holes) if (!h.isPlayer) removeHole(h);
+        holes = [player];
+        const place = (x, z, r) => {
+          player.x = x; player.z = z; player.tx = player.tz = null; player.vx = player.vz = 0;
+          player.trueR = player.r = r;
+          syncHole(player);
+          cameraPose(camPos); camera.position.copy(camPos); lookAtHole();
+        };
+        const R = 8;
+        place(0, 0, R);
+        const cx = camera.position.x, cz = camera.position.z, d = Math.hypot(cx, cz), ux = cx / d, uz = cz / d;
+        const at = 13 + R * 0.6;                   // just clear of the hole, camera side
+        // A tower of floors first: none of them may move either
+        const tall = addProp('towerlobby', 0, 0, 0, { y: 0, stackId: 'see', variant: 0 });
+        const back = tall.r + R * 0.6;
+        destroyProp(tall); objects = []; rebuildSpatialIndex();
+        const floors = ['towerlobby', 'towerfloor', 'towerfloor', 'towertop'].map((name, i) =>
+          addProp(name, ux * back, uz * back, 0, { y: i * 14, stackId: 'see', variant: 0 }));
+        rebuildSpatialIndex();
+        const heights = () => floors.map(q => {
+          const batch = _batches.find(x => x.list.includes(q));
+          return batch.solid.instanceMatrix.array[batch.list.indexOf(q) * 16 + 13];
+        });
+        batchDraw(1 / 60);
+        let moved = 0;
+        for (let i = 0; i < 90; i++) {
+          batchDraw(1 / 60);
+          heights().forEach((y, j) => { moved = Math.max(moved, Math.abs(y - j * 14)); });
+        }
+        check(mode + 'tower_stays_put', moved < 1e-4, 'furthest_moved=' + moved.toFixed(2));
+        check(mode + 'tower_fades', floors.some(q => q._fade === 1), 'fades=' + floors.map(q => q._fade));
+        for (const q of floors) destroyProp(q);
+        objects = [];
+        batchReset();
+        rebuildSpatialIndex();
+        addProp('bandstand', ux * at, uz * at, 0);
+        rebuildSpatialIndex();
+        const o = objects[0];
+        const frames = n => { for (let i = 0; i < n; i++) batchDraw(1 / 60); };
+        frames(1);
+        const b = _batches.find(q => q.list.includes(o));
+        const drawnY = () => b.solid.instanceMatrix.array[13];
+        const fade = () => o._fade || 0;
+
+        let lowest = drawnY(), highest = drawnY(), rising = true, last = 0;
+        const step = () => {
+          frames(1);
+          lowest = Math.min(lowest, drawnY()); highest = Math.max(highest, drawnY());
+        };
+        for (let i = 0; i < 90; i++) {
+          step();
+          if (fade() < last) rising = false;
+          last = fade();
+        }
+        check(mode + 'stays_put', Math.abs(lowest - o.baseY) < 1e-4 && Math.abs(highest - o.baseY) < 1e-4,
+          'drawn_y=' + lowest.toFixed(2) + '..' + highest.toFixed(2));
+        check(mode + 'fades_in', rising && fade() === 1 && !!b.inst && b.inst.array[0] === 1, 'fade=' + fade());
+
+        // What reaches the screen: the item away, drawn solid, and as the game draws it
+        const seeMat = b.solid.material, plainMat = low ? KIT_FLAT_MAT : KIT_MAT;
+        const size = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+        const grab = () => {
+          renderer.render(scene, camera);
+          const buf = new Uint8Array(size[0] * size[1] * 4);
+          gl.readPixels(0, 0, size[0], size[1], gl.RGBA, gl.UNSIGNED_BYTE, buf);
+          return buf;
+        };
+        b.solid.visible = false; const bare = grab();
+        b.solid.visible = true; b.solid.material = plainMat; const solid = grab();
+        b.solid.material = seeMat; const seen = grab();
+        const differs = (p, q, k) => Math.abs(p[k] - q[k]) + Math.abs(p[k + 1] - q[k + 1]) + Math.abs(p[k + 2] - q[k + 2]) > 6;
+        const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+        let near = 0, through = 0, far = 0, changed = 0;
+        for (let y = 0; y < size[1]; y++) for (let x = 0; x < size[0]; x++) {
+          const k = (y * size[0] + x) * 4;
+          if (!differs(solid, bare, k)) continue;             // not the item
+          ndc.set((x + 0.5) / size[0] * 2 - 1, (y + 0.5) / size[1] * 2 - 1);
+          ray.setFromCamera(ndc, camera);
+          const dir = ray.ray.direction, from = ray.ray.origin, t = -from.y / dir.y;
+          const off = dist(from.x + dir.x * t, from.z + dir.z * t, player.x, player.z);
+          if (off < R * 0.95) { near++; if (!differs(seen, bare, k)) through++; }
+          else if (off > R * 1.6) { far++; if (differs(seen, solid, k)) changed++; }
+        }
+        const share = through / (near || 1);
+        check(mode + 'window', near > 200 && share > 0.6 && share < 0.76, 'item_pixels_over_hole=' + near + ' see_through=' + share.toFixed(3));
+        check(mode + 'rest_solid', far > 200 && changed === 0, 'item_pixels_elsewhere=' + far + ' changed=' + changed);
+
+        place(200, 200, R);
+        let falling = true; last = fade();
+        for (let i = 0; i < 180; i++) { step(); if (fade() > last) falling = false; last = fade(); }
+        check(mode + 'fades_out', falling && fade() === 0, 'fade=' + fade());
+        check(mode + 'plain_again', b.solid.material === plainMat, 'material_restored=' + (b.solid.material === plainMat));
+
+        // Beside the hole, not in front of it
+        place(-uz * 60, ux * 60, R); frames(60);
+        check(mode + 'beside', fade() === 0, 'fade=' + fade());
+        // Big enough to eat it: solid at once
+        place(0, 0, R); frames(60);
+        place(0, 0, 40); frames(1);
+        check(mode + 'edible', fade() === 0, 'fade=' + fade() + ' hole=40 item=' + o.r);
+        frames(60);
+        check(mode + 'edible_stays', fade() === 0, 'fade=' + fade());
+        // Going over the rim: solid at once
+        for (const state of ['falling', '_teetering', 'settling']) {
+          place(0, 0, R); frames(60);
+          const was = fade();
+          o[state] = true; frames(1);
+          check(mode + state.replace('_', ''), was === 1 && fade() === 0, 'before=' + was + ' after=' + fade());
+          o[state] = false;
+        }
+      }
+    } catch (e) {
+      log('SMOKE FAIL see_through exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    } finally {
+      GFX.lowEnd = lowEnd;
+    }
+  }
+
+  // Everything that walks: turned the way it goes (+x is the front), with legs
+  // that swing by the distance covered
+  function testWalk() {
+    const check = (name, ok, detail) => {
+      log('SMOKE walk ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL walk ' + name); fails++; }
+    };
+    // Movers with no legs to swing. Cars and boats are not listed: only `walk` movers and these beasts need legs
+    const NO_LEGS = ['wwtumble', 'wisled', 'isdolphin', 'isswimmer', 'isgull', 'isturtle'];
+    const DRIVEN_BEASTS = ['wwrider', 'wwlonghorn', 'wwcalf', 'wwstagecoach', 'wwwagon', 'mdcart', 'mdwagon', 'wireindeer', 'wihusky', 'wisleigh'];
+    const HAS_HORSE = n => DRIVEN_BEASTS.includes(n) && n !== 'wisleigh';
+    try {
+      log('SMOKE section=walk');
+      SAVE.debug = true;
+      SAVE.shadows = false;
+      SAVE.campaignLevel = 1;
+      for (const id of Object.keys(LEVELS).sort()) {
+        init(LEVELS[id]);
+        const name = new Map();
+        for (const b of _batches) for (const o of b.list) name.set(o, b.item);
+        const movers = _walkers.concat(..._lanes.map(l => l.list));
+        if (!movers.length) continue;
+        for (const h of holes) h.x = h.z = 1e5;
+        const wrong = new Set(), legless = new Set(), stuck = new Set();
+        let checked = 0, legged = 0;
+        for (const way of [1, -1]) {
+          if (way < 0) for (const m of _walkers) m.speed = -m.speed;
+          trafficUpdate(0.05);
+          const was = movers.map(m => [m.o.x, m.o.z, m.o.stride || 0]);
+          trafficUpdate(0.05);
+          movers.forEach((m, i) => {
+            const o = m.o, mx = o.x - was[i][0], mz = o.z - was[i][1], moved = Math.hypot(mx, mz);
+            if (moved < 0.05) return;
+            const a = o.mesh.rotation.y, dot = (Math.cos(a) * mx - Math.sin(a) * mz) / moved;
+            checked++;
+            const what = name.get(o).name;
+            if (dot < 0.9) wrong.add(what);
+            if (!(m.walk ? !NO_LEGS.includes(what) : HAS_HORSE(what))) return;
+            legged++;
+            const turned = ((o.stride || 0) - was[i][2] + Math.PI * 4) % (Math.PI * 2);
+            if (turned < 0.01) stuck.add(what);
+            for (const kind of ['full', 'flat']) {
+              const s = kitGeometry(name.get(o), 0, kind).getAttribute('swing');
+              if (!s || !s.array.some((v, j) => j % 3 === 2 && v !== 0)) legless.add(what + ':' + kind);
+            }
+          });
+        }
+        check(id + '_faces_ahead', checked > 0 && !wrong.size, 'checked=' + checked + ' wrong=' + [...wrong].join(','));
+        if (!legged) continue;
+        check(id + '_legs', !legless.size, 'legged=' + legged + ' without=' + [...legless].join(','));
+        check(id + '_stride', !stuck.size, 'not_advancing=' + [...stuck].join(','));
+      }
+    } catch (e) {
+      log('SMOKE FAIL walk exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    }
+  }
+
   // Test battle elimination path (city level, bot gets eaten)
   function testBattleElimination() {
     try {
@@ -1245,6 +1444,8 @@
           motion: testMotion,
           pit: testPit,
           topple: testTopple,
+          see_through: testSeeThrough,
+          walk: testWalk,
           battle_elimination: testBattleElimination,
           stacked_building: testStackedBuildingEating
         };

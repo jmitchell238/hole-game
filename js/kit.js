@@ -5,7 +5,10 @@
 // vehicles point along +x. `y` is always the BOTTOM of a part; rx/ry/rz turn a
 // part about its own middle. Colors are ordinary hex (0xrrggbb).
 //
-// opts for every part: { rx, ry, rz, tint }
+// opts for every part: { rx, ry, rz, tint, swing }
+//   swing: { x, y, a }  a leg or an arm: as the item walks, the part turns about
+//               the point (x, y) of the item (z axis) by up to `a` radians each
+//               way. a > 0 goes forward first, a < 0 back first.
 //   tint: true  the part takes the item's paint color; its own color then only
 //               shades the paint, so use 0xffffff (or a grey for a darker shade).
 
@@ -32,44 +35,115 @@ function litColor(rgb) {
   return f < 1 ? rgb.map(v => v * f) : rgb;
 }
 
-// One material for every kit item. The tint only touches corners marked tint = 1.
-const KIT_MAT = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
-KIT_MAT.onBeforeCompile = shader => {
-  shader.vertexShader = 'attribute float tint;\n' + shader.vertexShader.replace(
-    '#include <color_vertex>',
-    `vColor = color;
-    #ifdef USE_INSTANCING_COLOR
-      vColor *= mix(vec3(1.0), instanceColor, tint);
-    #endif`);
+// Legs and arms (parts with `swing`, below) turn about their pivot by the
+// item's stride, in the vertex shader. aInst is per copy (batch.js): how much it
+// is see-through, and how far through its step. Where an item has neither, both
+// read 0.
+const KIT_SWING_GLSL = `
+  attribute vec3 swing;    // pivot x, pivot y, how far it turns each way
+  attribute vec2 aInst;    // see-through 0..1, stride in radians
+  vec2 kitTurn(vec2 v) {
+    float a = swing.z * sin(aInst.y), c = cos(a), s = sin(a);
+    return vec2(c * v.x - s * v.y, s * v.x + c * v.y);
+  }
+`;
+const KIT_SWING_POINT = 'if (swing.z != 0.0) ', KIT_PIVOT = 'swing.xy';
+
+// The see-through round window (batch.js). A pixel is left out, in a screen-door
+// pattern, when the ray from the camera through it meets the ground near the
+// player's hole. No sorting, and what is left still hides what is behind it.
+const SEE_KEEP = 0.3;                  // share of pixels left in the window
+const KIT_SEE = {
+  seeEye: { value: new THREE.Vector3() },        // the camera
+  seeHole: { value: new THREE.Vector3() },       // x, z, radius of the window
 };
-KIT_MAT.customProgramCacheKey = () => 'kit';
+const KIT_SEE_GLSL = `
+  uniform vec3 seeEye; uniform vec3 seeHole;
+  varying vec3 vSeeAt; varying float vSee;
+  float kitDither2(vec2 p) { p = floor(p); return fract(p.x * 0.5 + p.y * p.y * 0.75); }
+  void kitSeeThrough() {
+    if (vSee <= 0.0 || vSeeAt.y >= seeEye.y) return;
+    vec2 ground = seeEye.xz + (vSeeAt.xz - seeEye.xz) * (seeEye.y / (seeEye.y - vSeeAt.y));
+    float window = 1.0 - smoothstep(seeHole.z * 0.8, seeHole.z * 1.2, distance(ground, seeHole.xy));
+    float order = kitDither2(0.5 * gl_FragCoord.xy) * 0.25 + kitDither2(gl_FragCoord.xy) + 0.03125;
+    if (order < vSee * window * ${(1 - SEE_KEEP).toFixed(3)}) discard;
+  }
+`;
+
+// One material for every kit item. The tint only touches corners marked tint = 1.
+// `see` is the same with the window in it: a batch uses it only while one of its
+// items is in the way, so that nothing else pays for the discard.
+function kitMaterial(see) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute float tint;\n' + KIT_SWING_GLSL +
+      (see ? 'varying vec3 vSeeAt; varying float vSee;\n' : '') + shader.vertexShader
+      .replace('#include <color_vertex>',
+        `vColor = color;
+        #ifdef USE_INSTANCING_COLOR
+          vColor *= mix(vec3(1.0), instanceColor, tint);
+        #endif`)
+      .replace('#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+        ${KIT_SWING_POINT}objectNormal.xy = kitTurn(objectNormal.xy);`)
+      .replace('#include <begin_vertex>',
+        `#include <begin_vertex>
+        ${KIT_SWING_POINT}transformed.xy = ${KIT_PIVOT} + kitTurn(transformed.xy - ${KIT_PIVOT});`);
+    if (!see) return;
+    Object.assign(shader.uniforms, KIT_SEE);
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>',
+      `#include <project_vertex>
+      vec4 seeAt = vec4(transformed, 1.0);
+      #ifdef USE_INSTANCING
+        seeAt = instanceMatrix * seeAt;
+      #endif
+      vSeeAt = (modelMatrix * seeAt).xyz;
+      vSee = aInst.x;`);
+    shader.fragmentShader = KIT_SEE_GLSL + shader.fragmentShader.replace('void main() {', 'void main() {\n  kitSeeThrough();');
+  };
+  mat.customProgramCacheKey = () => see ? 'kit-see' : 'kit';
+  return mat;
+}
+const KIT_MAT = kitMaterial(false), KIT_SEE_MAT = kitMaterial(true);
 
 // Performance mode has the sky light only, and that depends on nothing but how
 // far up a face looks. So its shapes carry that share beside the color (the
 // fourth number) instead of a normal, and the corners do all of the work.
-const KIT_FLAT_MAT = new THREE.ShaderMaterial({
-  uniforms: { sky: { value: new THREE.Color() }, ground: { value: new THREE.Color() } },
-  vertexShader: `
-    attribute vec4 color; attribute float tint;
-    uniform vec3 sky; uniform vec3 ground;
-    varying vec3 vShown;
-    void main() {
-      vec3 c = color.rgb * mix(ground, sky, color.a);
-      #ifdef USE_INSTANCING_COLOR
-        c *= mix(vec3(1.0), instanceColor, tint);
-      #endif
-      c = min(c, 1.0);
-      vShown = mix(1.055 * pow(c, vec3(0.41666)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308))));
-      vec4 p = vec4(position, 1.0);
-      #ifdef USE_INSTANCING
-        p = instanceMatrix * p;
-      #endif
-      gl_Position = projectionMatrix * (modelViewMatrix * p);
-    }`,
-  fragmentShader: `
-    varying vec3 vShown;
-    void main() { gl_FragColor = vec4(vShown, 1.0); }`,
-});
+function kitFlatMaterial(see, uniforms) {
+  return new THREE.ShaderMaterial({
+    uniforms: see ? Object.assign({}, uniforms, KIT_SEE) : uniforms,
+    vertexShader: `
+      attribute vec4 color; attribute float tint;
+      uniform vec3 sky; uniform vec3 ground;
+      varying vec3 vShown;
+      ${KIT_SWING_GLSL}
+      ${see ? 'varying vec3 vSeeAt; varying float vSee;' : ''}
+      void main() {
+        vec3 c = color.rgb * mix(ground, sky, color.a);
+        #ifdef USE_INSTANCING_COLOR
+          c *= mix(vec3(1.0), instanceColor, tint);
+        #endif
+        c = min(c, 1.0);
+        vShown = mix(1.055 * pow(c, vec3(0.41666)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308))));
+        vec4 p = vec4(position, 1.0);
+        ${KIT_SWING_POINT}p.xy = ${KIT_PIVOT} + kitTurn(p.xy - ${KIT_PIVOT});
+        #ifdef USE_INSTANCING
+          p = instanceMatrix * p;
+        #endif
+        ${see ? 'vSeeAt = (modelMatrix * p).xyz; vSee = aInst.x;' : ''}
+        gl_Position = projectionMatrix * (modelViewMatrix * p);
+      }`,
+    fragmentShader: `
+      varying vec3 vShown;
+      ${see ? KIT_SEE_GLSL : ''}
+      void main() {
+        ${see ? 'kitSeeThrough();' : ''}
+        gl_FragColor = vec4(vShown, 1.0);
+      }`,
+  });
+}
+const _skyLight = { sky: { value: new THREE.Color() }, ground: { value: new THREE.Color() } };
+const KIT_FLAT_MAT = kitFlatMaterial(false, _skyLight), KIT_FLAT_SEE_MAT = kitFlatMaterial(true, _skyLight);
 /** Take the level's sky light over (setLights in engine.js). */
 function kitFlatLight() {
   KIT_FLAT_MAT.uniforms.sky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
@@ -100,7 +174,7 @@ const KIT_FACES = {        // window walls: which way they look and run
 /** Start an item. cfg: one of KIT_KINDS. */
 function makeKit(cfg) {
   const { lite = false, shadow = false, flat = false, least = 0, sides = 99 } = cfg || {};
-  let pos = [], nrm = [], col = [], tnt = [];
+  let pos = [], nrm = [], col = [], tnt = [], swg = [];
   const ends = [];                      // where each part's corners stop
   const m = new THREE.Matrix4(), e = new THREE.Euler();
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
@@ -131,6 +205,8 @@ function makeKit(cfg) {
       nrm.push(a.x, a.y, a.z);
       const rgb = t ? hexToLinear(C[i / 3]) : litColor(hexToLinear(C[i / 3]));
       col.push(rgb[0], rgb[1], rgb[2]); tnt.push(t);
+      const w = o && o.swing;
+      swg.push(w ? w.x : 0, w ? w.y : 0, w ? w.a : 0);
     }
     ends.push(tnt.length);
     return k;
@@ -158,7 +234,7 @@ function makeKit(cfg) {
     const at = [];
     for (const p of keep) for (let v = p.from; v < p.end; v++) at.push(v);
     const of3 = list => at.flatMap(v => [list[v * 3], list[v * 3 + 1], list[v * 3 + 2]]);
-    pos = of3(pos); nrm = of3(nrm); col = of3(col); tnt = at.map(v => tnt[v]);
+    pos = of3(pos); nrm = of3(nrm); col = of3(col); swg = of3(swg); tnt = at.map(v => tnt[v]);
   };
   const wantBottom = y => !lite || y <= 0.01;   // undersides show when an item tips
 
@@ -351,12 +427,14 @@ function makeKit(cfg) {
       // shadow only has a shape, and faces that look down never add to it.
       const seen = new Map(), index = [], keep = [];
       const code = (list, j) => list.slice(j, j + 3).map(v => Math.round(v * 1e3)).join();
+      const swings = swg.some((v, j) => j % 3 === 2 && v !== 0);
       for (let i = 0; i < count; i++) {
         const j = i * 3;
         const t = (i - i % 3) * 3;             // where its triangle starts
         if (shadow && Math.max(nrm[t + 1], nrm[t + 4], nrm[t + 7]) < -0.55) continue;
-        const key = shadow ? code(pos, j) :
-          [code(pos, j), flat ? Math.round(nrm[j + 1] * 1e3) : code(nrm, j), colors[j], colors[j + 1], colors[j + 2], tnt[i]].join();
+        const key = (shadow ? code(pos, j) :
+          [code(pos, j), flat ? Math.round(nrm[j + 1] * 1e3) : code(nrm, j), colors[j], colors[j + 1], colors[j + 2], tnt[i]].join()) +
+          (swings ? ':' + code(swg, j) : '');
         let at = seen.get(key);
         if (at === undefined) { seen.set(key, at = keep.length); keep.push(i); }
         index.push(at);
@@ -370,6 +448,15 @@ function makeKit(cfg) {
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(index), 1));
       g.setAttribute('position', new THREE.BufferAttribute(pick(pos, 3, Float32Array), 3));
       g.userData.shared = true;             // never disposed when one item is eaten
+      if (swings) {
+        g.setAttribute('swing', new THREE.BufferAttribute(pick(swg, 3, Float32Array), 3));
+        // How far it goes in one whole step, so that feet do not slide: four
+        // times as far as the foot reaches. Never so short that they blur.
+        let reach = 0;
+        for (let i = 0; i < count; i++)
+          if (pos[i * 3 + 1] < 1) reach = Math.max(reach, (swg[i * 3 + 1] - pos[i * 3 + 1]) * Math.sin(Math.abs(swg[i * 3 + 2])));
+        g.userData.stride = Math.max(4.5, 4 * reach);
+      }
       if (shadow) return g;
       g.setAttribute('tint', new THREE.BufferAttribute(pick(tnt, 1, Float32Array), 1));
       if (flat) {
@@ -406,6 +493,7 @@ function registerItem(name, stats, variants, opts) {
   const o = opts || {};
   const item = KIT[name] = {
     name, stats, clutter: !!o.clutter,
+    stride: o.stride || 0,             // distance per whole step, where the legs do not tell
     variants: variants.map(build => ({ build })),       // and its shapes, by kind
     tints: o.tints || null,
   };

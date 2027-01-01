@@ -256,7 +256,7 @@ const PLACES = {
     b.round(0, -88, 132, 108, 30, C.pack); glow(b, 0, -46, 22);
     specks(b, 165, 155, 16);
     const run = b.loop([[-30, -6], [30, -6], [46, 148], [-46, 148]], 30, 3.2), lap = b.P.loopLength(run);
-    for (let i = 0; i < 4; i++) b.P.mover({ name: 'wisled', loop: run, s: (i + rng() * 0.5) * lap / 4, speed: 30, walk: true, headX: true });
+    for (let i = 0; i < 4; i++) b.P.mover({ name: 'wisled', loop: run, s: (i + rng() * 0.5) * lap / 4, speed: 30, walk: true });
     b.put('wilodge', 0, -92, F);
     for (const x of [-72, 72]) { b.line([[x, -44], [x, 150]], 1.4, C.plow); for (const z of [-34, 14, 62, 110]) b.put('wilift', x, z, F); }
     // slalom gates of candy canes
@@ -328,7 +328,7 @@ const PLACES = {
     for (let i = 0; i < 7; i++) { const x = -76 + i * 24 + b.jit(8); tracks(b, [[hx + x * 0.25, hz - 20], [hx + x * 0.65 + b.jit(12), hz + 44], [x + b.jit(14), 100], [x + b.jit(10), 130]], 2.2); }
     for (const [n, pts] of [[2, [[-64, -50], [-26, -50], [-40, 104], [-92, 104]]], [2, [[4, -50], [42, -50], [78, 104], [24, 104]]]]) {
       const l = b.loop(pts, 19, 3.2), len = b.P.loopLength(l);
-      for (let i = 0; i < n; i++) b.P.mover({ name: 'wisled', loop: l, s: (i + rng() * 0.4) * len / n, speed: 28, walk: true, headX: true });
+      for (let i = 0; i < n; i++) b.P.mover({ name: 'wisled', loop: l, s: (i + rng() * 0.4) * len / n, speed: 28, walk: true });
     }
     // the warming hut at the top, with a flag of candy canes
     home(b, 'wihut', hx, hz - 62, F); b.each('wicane', [[hx - 22, hz - 64], [hx + 22, hz - 64], [hx - 22, hz - 44], [hx + 22, hz - 44]], 0);

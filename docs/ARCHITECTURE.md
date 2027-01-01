@@ -47,7 +47,8 @@ City works a little differently from the other four maps, which still use the ol
 `js/batch.js` draws every copy of an item variant in one call. An item's `o.mesh` is a real mesh that is never put in the scene. The rules move and tip it as they always did, and each frame the batch copies the positions of the items in view. So the game rules don't know or care how an item is drawn. It also:
 
 - draws sun shadows as flat shapes on the ground (round spots in Performance mode; Settings has a switch)
-- lets a tall building sink away while it hides the player's hole
+- turns the part of a tall building that covers the player's hole see-through (a dithered round window); nothing moves out of the way
+- swings the legs and arms of whatever walks, in the shader, by the distance each copy has covered (everything that moves is drawn looking along +x)
 
 ## Ground: paint
 
@@ -92,7 +93,7 @@ prop triangle count is **not** the primary problem once props are simple.
 | **Fog** | High | Per-fragment on every pixel. Disabled on lowEnd. |
 | **Fill rate / resolution** | High | 12.9" panel; `renderScale ~0.48`. |
 | **Prop meshes** | Low on City Test | ~30 basic boxes still lagged until ground/fog fixed. |
-| **Draw calls** | High on full maps | City draws about 80 to 320 a frame with batches. Island, with one mesh per prop, needs up to 1,700. |
+| **Draw calls** | High on full maps | City draws about 80 to 320 a frame with batches. Island now uses batches too and draws about 65 to 130. |
 
 ### Intended design (v2.37+)
 

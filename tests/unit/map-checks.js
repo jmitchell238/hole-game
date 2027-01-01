@@ -175,6 +175,11 @@ function checkMap(options) {
       }
     });
 
+    test('what drives or sails in a lane goes forward', () => {
+      // traffic.js only ever moves a lane ahead: lay the loop the other way round instead
+      for (const p of plans) for (const m of p.movers) if (!m.walk) assert.ok(m.speed > 0, `${m.name} has speed ${m.speed}`);
+    });
+
     test('everything stands inside the map and paints without trouble', t => {
       for (const p of plans) for (const q of p.items) assert.ok(Math.max(Math.abs(q.x), Math.abs(q.z)) < p.world, `${q.name} at ${q.x},${q.z}`);
       const tris = [];

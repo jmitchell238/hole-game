@@ -145,7 +145,7 @@ const PLACES = {
     const walk = b.loop([[-184, -27], [136, -27], [136, 27], [-184, 27]], 9, 2.7), len = 2 * 320 + 2 * 54;
     for (let i = 0; i < 8; i++) b.P.mover({ name: b.pick(FOLK), loop: walk, s: (i + rng() * 0.7) * len / 8, speed: (i % 2 ? 1 : -1) * (6 + rng() * 2.5), walk: true });
     const roll = b.loop([[-178, -4], [130, -4], [130, 4], [-178, 4]], 4, 1.9);
-    for (let i = 0; i < 2; i++) b.P.mover({ name: 'wwtumble', loop: roll, s: rng() * 600, speed: 15, walk: true, headX: true, roll: 1.9 });
+    for (let i = 0; i < 2; i++) b.P.mover({ name: 'wwtumble', loop: roll, s: rng() * 600, speed: 15, walk: true, roll: 1.9 });
 
     b.put('wwchurch', 164, 0, W);
     // the two rows of false fronts
@@ -282,7 +282,7 @@ const PLACES = {
     specks(b, 168, 158, 84, c.dark, c.sage2);
     b.put('wwfort', x, z, F);
     const loop = b.loop(squarePts(x, z, 69), 69, 3.4);               // the patrol
-    for (let i = 0; i < 4; i++) b.P.mover({ name: 'wwrider', loop, s: i * 15 + 20, speed: 12, walk: true, headX: true });
+    for (let i = 0; i < 4; i++) b.P.mover({ name: 'wwrider', loop, s: i * 15 + 20, speed: 12, walk: true });
     for (let i = 0; i < 5; i++) { b.put('wwtent', -124 + i * 27, -108, F, { v: 1 }); b.put('wwtent', -124 + i * 27, -140, F, { v: 1 }); if (i < 4) b.put(b.pick(['wwbarrel', 'wwcrates', 'wwlantern', 'wwsack']), -110.5 + i * 27, -123, 0); }
     b.put('wwstable', 112, -116, F, { v: 0 }); b.put('wwstable', 118, 20, F, { v: 1 }); b.put('wwsaloon', -124, 104, F); b.put('wwhouse', -132, -62, F, { v: 0 }); b.put('wwhouse', 128, -46, F, { v: 1 }); b.put('wwstore', -76, 128, F); b.put('wwstore', 82, -72, F, { v: 2 });
     b.put('wwwatertower', -88, -62, F, { v: 1 }); b.put('wwwindpump', 92, 74, F); b.put('wwwatertower', 60, 110, F);
@@ -395,13 +395,13 @@ function planWest(rng) {
   for (let i = 1; i < 6; i++) P.mover({ name: ['', 'wwstagecoach', 'wwwagon', 'wwrider', 'wwstagecoach', 'wwwagon'][i], loop: long, s: (herd + i * (longLen - 200) / 6.2) % longLen, speed: 13 });
   for (const [loop, n] of [[ringA, 3], [ringB, 4]]) { const len = P.loopLength(loop), s = rng() * len; for (let i = 0; i < n; i++) P.mover({ name: pick(i % 2 ? ['wwrider'] : ['wwstagecoach', 'wwwagon']), loop, s: (s + (i + jit(0.2)) * len / n + len) % len, speed: 22 }); }
   const edgeLen = P.loopLength(edge);
-  for (let i = 0; i < 6; i++) P.mover({ name: 'wwtumble', loop: edge, s: (i + rng() * 0.8) * edgeLen / 6, speed: 17, walk: true, headX: true, roll: 1.9 });
+  for (let i = 0; i < 6; i++) P.mover({ name: 'wwtumble', loop: edge, s: (i + rng() * 0.8) * edgeLen / 6, speed: 17, walk: true, roll: 1.9 });
 
   // Side trails from the corners of the ring out to the long trail, each with riders
   const turn = rng() < 0.5, sidings = [0, 1, 2, 3].map(i => {
     const b = P.zone('trail', 0, 0, { ry: i * PI / 2, flip: turn ? 1 : -1 }), x = 196;
     const loop = b.loop([[x - 6, 232], [x + 6, 232], [x + 6, 490], [x - 6, 490]], 6, 3.2), len = P.loopLength(loop);
-    for (let j = 0; j < 1 + (i % 2); j++) P.mover({ name: 'wwrider', loop, s: rng() * len * 0.45 + j * len / 2, speed: 15, walk: true, headX: true });
+    for (let j = 0; j < 1 + (i % 2); j++) P.mover({ name: 'wwrider', loop, s: rng() * len * 0.45 + j * len / 2, speed: 15, walk: true });
     return b;
   });
 

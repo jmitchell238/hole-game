@@ -78,10 +78,10 @@ describe('Plan tools', () => {
     noOverlaps(P);
   });
 
-  test('animals that walk are drawn head first', () => {
+  test('a ring walk is a circle with its walkers on it', () => {
     const P = plan(), b = P.zone('yard', 50, 0);
     b.ringWalk(0, 0, 40, 4, ['horse', 'walker']);
-    assert.deepStrictEqual(P.movers.map(m => !!m.headX), [true, false, true, false]);
+    assert.deepStrictEqual(P.movers.map(m => [m.name, m.walk]), [['horse', true], ['walker', true], ['horse', true], ['walker', true]]);
     close(P.loopLength(0), 2 * Math.PI * 40);
   });
 

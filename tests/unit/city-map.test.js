@@ -41,3 +41,9 @@ describe('Traffic loops', () => {
     }
   });
 });
+
+// The front of a person or an animal is its +x side, so the map has to turn them like vehicles
+test('City turns people and animals by their +x front', () => {
+  const { CITY_VEHICLES } = require('../../js/levels/city-plan.js');
+  for (const name of ['walker', 'kid', 'pup', 'pigeon', 'duck']) assert.ok(CITY_VEHICLES.has(name), name);
+});

@@ -4,6 +4,9 @@
 // An item's o.mesh is a real mesh that is never in the scene. The rules move and
 // tilt it as always; each frame the batch copies the matrices of the items in
 // view. Nothing here changes where an item is or whether it can be eaten.
+//
+// An item in the way of the view of the player's hole does not move: the part
+// over the hole is drawn see-through (KIT_SEE_MAT, kit.js). Its shadow stays.
 
 const SHADOW_SLOPE = { x: 0.62, z: 0.2 };          // how far a shadow reaches per unit of height
 const SHADOW_COLOR = 0x101a3a, SHADOW_ALPHA = 0.3;
@@ -21,9 +24,9 @@ const SHAPES = {
   high: { solid: ['full', 'lite', 'tiny'], shadow: ['shadow', 'shadow', 'tinyShadow'], under: [12, 6] },
 };
 const NEW_SHAPES = 2;              // most shapes made in one frame, so that nothing stalls
-const CLEAR_HEIGHT = 14;           // only taller things can hide the hole
-const CLEAR_STUB = 3;              // how much stays above ground when one sinks away
-const CLEAR_IN = 9, CLEAR_OUT = 5; // how fast it sinks and comes back
+const SEE_HEIGHT = 14;             // only taller things can hide the hole
+const SEE_WINDOW = 1.25;           // radius of the see-through window, in hole radii
+const SEE_IN = 9, SEE_OUT = 5;     // how fast it turns see-through and solid again
 
 let _batchGroup = null;
 let _batches = [];                 // { item, variant, list, solid, shadow, level }
@@ -41,9 +44,12 @@ const SHADOW_MAT = new THREE.ShaderMaterial({
   },
   vertexShader: `
     uniform vec2 slope;
+    ${KIT_SWING_GLSL}
     void main() {
-      vec4 p = instanceMatrix * vec4(position, 1.0);
-      // Anything below ground folds up to nothing, so a sinking item's shadow shrinks
+      vec4 p = vec4(position, 1.0);
+      ${KIT_SWING_POINT}p.xy = ${KIT_PIVOT} + kitTurn(p.xy - ${KIT_PIVOT});
+      p = instanceMatrix * p;
+      // Anything below ground folds up to nothing, so a falling item's shadow shrinks
       if (p.y < -0.05) p.xz = instanceMatrix[3].xz;
       p.xz += slope * max(p.y, 0.0);
       p.y = 0.06;
@@ -77,7 +83,7 @@ function _dropBatchMeshes() {
   _batchGroup = null;
   for (const b of _batches) {
     if (b.solid) b.solid.dispose();       // positions only; the shapes are kept
-    b.solid = b.shadow = null;
+    b.solid = b.shadow = b.inst = null;
   }
   if (_blobs) { _blobs.dispose(); _blobs = null; }
 }
@@ -90,13 +96,13 @@ function batchAdd(o, item, variant, tintHex) {
   const key = item.name + '#' + variant;
   let b = _batchOf.get(key);
   if (!b) {
-    b = { item, variant, list: [], solid: null, shadow: null };
+    b = { item, variant, list: [], solid: null, shadow: null, inst: null };
     _batchOf.set(key, b);
     _batches.push(b);
   }
   o.batched = true;
   o.tint = tintHex === undefined ? null : litColor(hexToLinear(tintHex));
-  o._sink = 0;
+  o._fade = 0;
   o._top = o.baseY + o.h;
   o._reach = Math.hypot(o.r, o.h / 2) + (GFX.lowEnd ? 0 : o.h * 0.35);
   b.list.push(o);
@@ -112,6 +118,30 @@ function _instanced(geo, mat, n, matrices) {
   im.matrixAutoUpdate = false;
   im.count = 0;
   return im;
+}
+
+/** Hand the batch's per-copy numbers (aInst, kit.js) to the shapes it draws now.
+ *  Made only for things that walk or have been see-through. Shapes are kept from
+ *  match to match, so one left over from before is taken off. */
+function _dress(b) {
+  if (!b.inst && b.solid.geometry.getAttribute('swing')) _makeInst(b);
+  for (const mesh of [b.solid, b.shadow]) {
+    if (!mesh) continue;
+    if (b.inst) mesh.geometry.setAttribute('aInst', b.inst);
+    else if (mesh.geometry.getAttribute('aInst')) mesh.geometry.deleteAttribute('aInst');
+  }
+}
+function _makeInst(b) {
+  b.inst = new THREE.InstancedBufferAttribute(new Float32Array(b.solid.instanceMatrix.count * 2), 2);
+  b.inst.setUsage(THREE.DynamicDrawUsage);
+}
+
+/** Make the see-through shader ready with the rest, not in the middle of a match. */
+function _warmSeeThrough() {
+  const im = _batches[0].solid, plain = im.material;
+  im.material = GFX.lowEnd ? KIT_FLAT_SEE_MAT : KIT_SEE_MAT;
+  renderer.compile(scene, camera);
+  im.material = plain;
 }
 
 function _buildBatches() {
@@ -137,6 +167,7 @@ function _buildBatches() {
       b.shadow = _instanced(kitGeometry(b.item, b.variant, shapes.shadow[0]), SHADOW_MAT, n, b.solid.instanceMatrix);
       _batchGroup.add(b.shadow);
     }
+    _dress(b);
     for (const o of b.list) if (o.stackId) o._top = tops.get(o.stackId);
   }
   if (!sun && SAVE.sunShadows !== false) {
@@ -148,6 +179,7 @@ function _buildBatches() {
     _batchGroup.add(_blobs);
   }
   scene.add(_batchGroup);
+  _warmSeeThrough();
 }
 
 const _bFrustum = new THREE.Frustum();
@@ -157,12 +189,15 @@ const _sight = { on: false, x: 0, z: 0, ux: 0, uz: 0, d: 1, y: 0, r: 0 };
 
 /** Does this item stand between the camera and the player's hole? */
 function _hidesHole(o) {
-  if (o.r <= _sight.r) return false;               // food stays in sight
+  if (o.r <= _sight.r || canEatR(_sight.r, o.r)) return false;     // food stays solid
   const dx = o.x - _sight.x, dz = o.z - _sight.z;
   const along = dx * _sight.ux + dz * _sight.uz;   // from the hole towards the camera
   if (along <= 0 || along > _sight.d + o.r) return false;
-  if (Math.abs(dx * _sight.uz - dz * _sight.ux) > o.r + _sight.r * 0.9) return false;
-  return o._top > _sight.y * along / _sight.d;     // taller than the line of sight there
+  const window = _sight.r * SEE_WINDOW;
+  if (Math.abs(dx * _sight.uz - dz * _sight.ux) > o.r + window) return false;
+  // Taller than the line of sight where its nearest side comes to the window.
+  // Only a rough test: the shader decides pixel by pixel.
+  return o._top > _sight.y * Math.max(0, along - o.r - window) / _sight.d;
 }
 
 /** Send numbers from..to of a buffer, and whatever is still waiting, to the
@@ -207,11 +242,13 @@ function batchDraw(dt) {
     const d = Math.max(1, Math.hypot(cx, cz));
     _sight.x = player.x; _sight.z = player.z; _sight.ux = cx / d; _sight.uz = cz / d;
     _sight.d = d; _sight.y = camera.position.y; _sight.r = player.r;
+    KIT_SEE.seeEye.value.copy(camera.position);
+    KIT_SEE.seeHole.value.set(player.x, player.z, player.r * SEE_WINDOW);
   }
   const shapes = GFX.lowEnd ? SHAPES.perf : SHAPES.high, under = shapes.under;
   const lean = GFX.lowEnd ? 0 : 0.5;               // the middle of item and shadow together
   const shx = SHADOW_SLOPE.x * lean, shz = SHADOW_SLOPE.z * lean;
-  const kIn = 1 - Math.exp(-CLEAR_IN * dt), kOut = 1 - Math.exp(-CLEAR_OUT * dt);
+  const kIn = 1 - Math.exp(-SEE_IN * dt), kOut = 1 - Math.exp(-SEE_OUT * dt);
   const blobM = _blobs ? _blobs.instanceMatrix.array : null;
   let blobN = 0, drawn = 0, toMake = NEW_SHAPES;
   let blobFrom = Infinity, blobTo = 0;
@@ -230,9 +267,11 @@ function batchDraw(dt) {
       b.level = level;
       b.solid.geometry = kitGeometry(b.item, b.variant, shapes.solid[level]);
       if (b.shadow) b.shadow.geometry = kitGeometry(b.item, b.variant, shapes.shadow[level]);
+      _dress(b);
     }
     // Most things stand still, so only the slots that changed are sent
     let n = 0, from = Infinity, to = 0, colFrom = Infinity, colTo = 0;
+    let instFrom = Infinity, instTo = 0, seeing = false;
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o.dead) {                                // eaten for good: close the gap
@@ -241,12 +280,16 @@ function batchDraw(dt) {
       }
       const mesh = o.mesh, moving = o.falling || o._teetering || o.settling;
 
-      // Sink out of the way of the view, and come back
-      if (_sight.on && o._top > CLEAR_HEIGHT) {
-        const want = !moving && _hidesHole(o) ? 1 : 0;
-        if (o._sink !== want) {
-          o._sink += (want - o._sink) * (want ? kIn : kOut);
-          if (Math.abs(want - o._sink) < 0.004) o._sink = want;
+      // See-through while in the way of the view. Food, and anything going over
+      // a rim, is solid at once
+      if (o._fade > 0 || (_sight.on && o._top > SEE_HEIGHT)) {
+        if (!_sight.on || moving || canEatR(_sight.r, o.r) || o.r <= _sight.r) o._fade = 0;
+        else {
+          const want = _hidesHole(o) ? 1 : 0;
+          if (o._fade !== want) {
+            o._fade += (want - o._fade) * (want ? kIn : kOut);
+            if (Math.abs(want - o._fade) < 0.004) o._fade = want;
+          }
         }
       }
 
@@ -263,12 +306,19 @@ function batchDraw(dt) {
       if (mesh.matrixAutoUpdate) mesh.updateMatrix();
       const e = mesh.matrix.elements;
       _slot.set(e);
-      if (o._sink > 0) _slot[13] -= o._sink * (o._top - CLEAR_STUB);
       if (_write(out, n * 16, 16)) { if (n < from) from = n; to = n + 1; }
       if (b.tinted) {
         const t = o.tint;
         _slot[0] = t ? t[0] : 1; _slot[1] = t ? t[1] : 1; _slot[2] = t ? t[2] : 1;
         if (_write(col, n * 3, 3)) { if (n < colFrom) colFrom = n; colTo = n + 1; }
+      }
+      if (o._fade > 0) {
+        seeing = true;
+        if (!b.inst) { _makeInst(b); _dress(b); }
+      }
+      if (b.inst) {                                // slots change hands, so every one is looked at
+        _slot[0] = o._fade; _slot[1] = o.stride || 0;
+        if (_write(b.inst.array, n * 2, 2)) { if (n < instFrom) instFrom = n; instTo = n + 1; }
       }
       n++;
       if (blobM && shaded && !moving && o.baseY < 0.5) {
@@ -284,6 +334,8 @@ function batchDraw(dt) {
     if (b.shadow) { b.shadow.count = n; b.shadow.visible = n > 0 && shaded; }
     if (to) _upload(b.solid.instanceMatrix, from * 16, to * 16);
     if (colTo) _upload(b.solid.instanceColor, colFrom * 3, colTo * 3);
+    if (instTo) _upload(b.inst, instFrom * 2, instTo * 2);
+    b.solid.material = GFX.lowEnd ? (seeing ? KIT_FLAT_SEE_MAT : KIT_FLAT_MAT) : (seeing ? KIT_SEE_MAT : KIT_MAT);
     drawn += n;
   }
   if (_blobs) {

@@ -47,19 +47,18 @@ function wheels(k, xs, half, r, paint, tyre) {
 // top: shirt color, or nothing for the item's paint color. hat: [brim, crown, band].
 function folk(k, p) {
   const L = k.lite, paint = p.top === undefined, top = paint ? 0xffffff : p.top, t = { tint: paint };
-  if (p.dress) {
-    k.cyl(1.25, 2.5, 4.2, top, 0, 0, 0, { seg: L ? 5 : 8, tint: paint });
+  // Left leg and right arm go forward together (+z is the left side)
+  const leg = z => ({ swing: { x: 0, y: 3.3, a: z * 0.52 } });
+  if (p.dress) {                                   // the feet show from under the hem
+    k.cyl(1.25, 2.5, 3.8, top, 0, 0.4, 0, { seg: L ? 5 : 8, tint: paint });
     if (!L) k.box(2.6, 0.6, 3.4, p.trim || WHITE, 0, 3.9, 0);
-  } else if (L) k.box(1.7, 3.2, 2.7, p.pants, 0, 0, 0);
-  else {
-    k.box(1.4, 3.3, 1.4, p.pants, 0.55, 0.06, 0.85, { rz: 0.24 });
-    k.box(1.4, 3.3, 1.4, p.pants, -0.55, 0.06, -0.85, { rz: -0.24 });
-  }
+    for (const z of [1, -1]) k.box(1.5, 0.7, 0.9, BLACK, 1.4, 0.05, z, { swing: { x: 0, y: 3.5, a: z * 0.5 } });
+  } else if (L) { for (const z of [1, -1]) k.box(1.6, 3.15, 1.3, p.pants, 0, 0.05, z * 0.75, leg(z)); }
+  else for (const z of [1, -1]) k.box(1.4, 3.3, 1.4, p.pants, 0, 0.06, z * 0.8, leg(z));
   const y = p.dress ? 3.6 : 3;
   k.box(2.3, 6.6 - y, L ? 4.6 : 3.3, top, 0, y, 0, L ? { tint: paint, taper: 0.8 } : { tint: paint, bevel: 0.6 });
   if (!L) {
-    k.box(1.05, 3.1, 1.05, top, -0.4, 3.3, 2.05, { rz: -0.4, tint: paint });
-    k.box(1.05, 3.1, 1.05, top, 0.4, 3.3, -2.05, { rz: 0.4, tint: paint });
+    for (const z of [1, -1]) k.box(1.05, 3.1, 1.05, top, 0, 3.3, z * 2.05, { tint: paint, swing: { x: 0, y: 6.2, a: -z * 0.38 } });
     k.ball(1.7, p.skin, 0.25, 6.05, 0, { seg: 6, sy: p.hat ? 0.8 : 1 });
     if (p.scarf) k.box(2.1, 0.8, 2.5, p.scarf, 0.25, 5.9, 0);
   } else k.box(2.6, 2.6, 2.6, p.skin, 0.2, 6.2, 0);
@@ -77,7 +76,7 @@ const SHIRTS = [0xd1452f, 0x2f7fb4, 0xe8ae3c, 0x2f9c95, 0xf3e2bd, 0x7f5aa8, 0xe0
 registerItem('wwcowboy', { r: 3, h: 10.5, label: 'Cowboy' }, [
   k => folk(k, { skin: 0xeab184, pants: NAVY, scarf: RED, hat: [WOOD_L, 0xc8945a, BARN] }),
   k => { folk(k, { skin: 0x8a5836, pants: 0x4a4038, hat: [BLACK, 0x3a3638, GOLD] });     // rope over the arm
-    if (!k.lite) k.cyl(1.2, 1.2, 0.6, HAY, 0.2, 3, 2.3, { rx: HALF, seg: 6 }); },
+    if (!k.lite) k.cyl(1.2, 1.2, 0.6, HAY, 0, 3, 2.3, { rx: HALF, seg: 6, swing: { x: 0, y: 6.2, a: -0.38 } }); },
   k => { folk(k, { skin: 0xd49a6a, pants: LEATHER, hat: [WHITE, WHITE, TURQ] });        // guitar on the back
     k.box(0.8, 2.6, 2.2, 0xd98a3a, -1.55, 2.7, 0.3, { rx: 0.4 });
     if (!k.lite) k.box(0.5, 3, 0.6, TIMBER, -1.55, 4.6, 1.2, { rx: 0.4 }); },
@@ -92,7 +91,7 @@ registerItem('wwcowboy', { r: 3, h: 10.5, label: 'Cowboy' }, [
 registerItem('wwlady', { r: 3, h: 10, label: 'Townswoman' }, [
   k => { folk(k, { dress: true, skin: 0xf0bd94, hair: WHITE });                          // bonnet, apron and basket
     if (k.lite) return;
-    k.box(0.5, 2.4, 2, WHITE, 1.7, 1.2, 0, { rz: 0.28 }); k.box(1.5, 1, 1.3, WOOD_L, 0.9, 2.5, 1.9, { topColor: RED }); },
+    k.box(0.5, 2.4, 2, WHITE, 1.7, 1.2, 0, { rz: 0.28 }); k.box(1.5, 1, 1.3, WOOD_L, 0.5, 2.5, 2.05, { topColor: RED, swing: { x: 0, y: 6.2, a: -0.38 } }); },
   k => { folk(k, { dress: true, skin: 0x8a5836, hair: 0x2b1c16, trim: CREAM });          // parasol
     k.cyl(0, 2.3, 1.4, CREAM, -1.1, 7.6, -0.2, { seg: k.lite ? 4 : 8, rz: 0.75 });
     if (!k.lite) k.box(0.3, 4.2, 0.3, WOOD_D, -0.5, 4.4, 1.9, { rz: 0.5 }); },
@@ -112,9 +111,10 @@ function beast(k, p) {
   const [bl, bh, bw, by] = p.body, x0 = p.x || 0, hoof = p.hoof === undefined ? null : p.hoof;
   b(bl, bh, bw, null, x0, by, 0, { bevel: L ? 0 : 0.6 * s });
   const lx = bl / 2 - 0.6, lz = bw / 2 - 0.5;
-  for (const x of [x0 + lx, x0 - lx]) {
-    if (L) { b(1, by + 0.1, bw - 0.4, hoof, x, 0, 0); continue; }
-    for (const z of [lz, -lz]) b(0.95, by + 0.3, 0.95, hoof, x + (z > 0 ? 0.25 : -0.25), 0, z);
+  for (const x of [x0 + lx, x0 - lx]) for (const z of [lz, -lz]) {
+    const o = { swing: { x: x * s, y: by * s, a: (x > x0) === (z > 0) ? 0.45 : -0.45 } };   // diagonal legs together
+    if (L) b(1, by + 0.05, 0.9, hoof, x, 0.05, z, o);
+    else b(0.95, by + 0.3, 0.95, hoof, x, 0, z, o);
   }
   return b;
 }
@@ -614,8 +614,10 @@ function puller(k, x, z, c, mane, ox) {
   k.box(4.6, ox ? 2.7 : 2.4, 2.2, c, x, 2.7, z);
   if (ox) { k.box(2, 1.7, 1.7, c, x + 3, 3.9, z, { rz: -0.2 }); k.box(0.5, 0.5, 3.1, CREAM, x + 2.8, 5.4, z); }
   else { k.box(1.5, 3.2, 1.2, c, x + 2.3, 4, z, { rz: -0.55 }); k.box(2.1, 1.1, 1.1, c, x + 3.5, 6, z, { rz: -0.5 }); if (!L && z > 0) k.box(0.7, 3.2, 0.7, mane, x + 1.4, 4.5, z, { rz: -0.55 }); }
-  if (L) { if (z > 0) k.box(3.8, 2.8, 4.6, mane, x, 0, 0); return; }
-  k.box(0.8, 2.9, 1.9, mane, x + 1.7, 0, z); k.box(0.8, 2.9, 1.9, mane, x - 1.7, 0, z);
+  for (const end of [1, -1]) {                       // the pair across the team steps opposite
+    const o = { swing: { x: x + end * 1.7, y: 2.8, a: (end > 0) === (z > 0) ? 0.45 : -0.45 } };
+    k.box(0.8, L ? 2.75 : 2.9, L ? 1.6 : 1.9, mane, x + end * 1.7, L ? 0.05 : 0, z, o);
+  }
 }
 
 registerItem('wwwagon', { r: 11, h: 14, label: 'Covered wagon' }, [[TURQ, CANVAS], [BARN, 0xf5ead0]].map(([c, cloth], v) => k => {
