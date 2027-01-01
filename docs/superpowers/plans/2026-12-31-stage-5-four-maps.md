@@ -2,6 +2,8 @@
 
 **Goal:** the other four maps reach the standard City has in 2.45.000: designed places made of kit items, something worth eating from the first second to the last, moving life, landmarks to chase at the end. Performance mode draws a late match at least as fast as 2.44.004 did.
 
+**Dec 31, 6:50 PM: James chose Wild West only.** Medieval, Island and Winter stay as they are. Their drawn items wait, unfinished, on branch `other-maps-draft`.
+
 **Spec:** `docs/superpowers/specs/2026-12-29-voidrush-overhaul-design.md` (stage 5, and the low-power part of stage 6). **How City was done:** `docs/superpowers/plans/2026-12-31-stage-3-4-look-and-city.md`; its kit contract, axes, art direction and constraints hold here too. Branch `four-maps`; nothing goes to `main` until James says yes. Version `2.46.000`.
 
 ## Tasks
