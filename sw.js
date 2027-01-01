@@ -20,6 +20,7 @@ const ASSETS = [
   './js/items/city-homes.js',
   './js/items/city-big.js',
   './js/items/west.js',
+  './js/items/west-big.js',
   './js/traffic.js',
   './js/levels/plan-tools.js',
   './js/levels/city-plan.js',
