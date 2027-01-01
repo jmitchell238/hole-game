@@ -5,6 +5,11 @@
 //     loop: index into loops; s: where on it; speed: units a second, below 0 = the other way round
 //     walk: strolls with a small bob and passes others; without it a car, which keeps its distance
 //     headX: an animal drawn with its head along +x (people are drawn facing +z)
+//     roll: a walker that rolls along on the ground: its radius (tumbleweeds)
+//     train: cars with the same number are coupled, nose to tail; engine: true = the one that pulls.
+//       A car that is swallowed leaves a gap, which the ones behind close; without
+//       its engine a train rolls to a stop, and waits for the engine to come back.
+//     v: which variant of the item
 //   loops: [{ pts: [[x, z], ...], radius }]   closed, corners rounded
 // makeLoop() and loopPose() are pure and run in Node.
 
@@ -52,6 +57,8 @@ const _lanes = [];                 // { loop, list } in driving order, cars only
 const _walkers = [];
 const _pose = { x: 0, z: 0, dx: 1, dz: 0 };
 const CAR_GAP = 5;                 // least room between bumpers
+const COUPLING = 0.6;              // the same inside a train
+const coupled = (a, b) => a.train !== undefined && a.train === b.train;
 
 // Streets do not stay empty: a swallowed mover comes back on its own loop once
 // some time has passed, clear of every hole and where the player cannot see it.
@@ -70,9 +77,10 @@ function trafficStart(level, addProp) {
   for (const m of level.movers) {
     const loop = loops[m.loop];
     loopPose(loop, m.s, _pose);
-    const o = addProp(m.name, _pose.x, _pose.z, 0);
+    const o = addProp(m.name, _pose.x, _pose.z, 0, m.v === undefined ? undefined : { variant: m.v });
     if (!o) continue;              // thinned out in Performance mode
-    const mover = { o, loop, s: ((m.s % loop.length) + loop.length) % loop.length, speed: m.speed, walk: !!m.walk, headX: !!m.headX };
+    const mover = { o, loop, s: ((m.s % loop.length) + loop.length) % loop.length, speed: m.speed, walk: !!m.walk, headX: !!m.headX,
+      roll: m.roll, train: m.train, engine: !!m.engine, pace: 1 };
     poseMover(mover);
     if (o.batched) {                // what it takes to put the same item back
       mover.mesh = o.mesh;
@@ -100,17 +108,35 @@ function inPlayerView(x, z) {
   return _spot.z < 1 && Math.abs(_spot.x) < 1.15 && Math.abs(_spot.y) < 1.15;
 }
 
+/** Where a swallowed car joins its train again: an engine in front, a coach at the
+ *  end, and not before there is an engine. A whole new train starts anywhere. */
+function trainSpot(m) {
+  const list = m.lane.list, len = m.loop.length, mates = list.filter(c => c.train === m.train);
+  if (!mates.length) return m.engine ? Math.random() * len : null;
+  if (!m.engine && !mates.some(c => c.engine)) return null;
+  const end = m.engine ? 1 : list.length - 1;      // the next one along, or the one before
+  for (const c of mates) {
+    const next = list[(list.indexOf(c) + end) % list.length];
+    if (next !== c && next.train === m.train) continue;
+    const s = c.s + (m.engine ? 1 : -1) * (c.o.r + m.o.r + COUPLING);
+    return ((s % len) + len) % len;
+  }
+  return null;
+}
+
 /** Try one random place on the mover's loop; put it back if nobody would notice. */
 function bringBack(m) {
-  const s = Math.random() * m.loop.length, p = loopPose(m.loop, s, _pose);
+  const s = m.train === undefined ? Math.random() * m.loop.length : trainSpot(m);
+  if (s === null) return false;
+  const p = loopPose(m.loop, s, _pose);
   if (!clearOfHoles(holes, p.x, p.z, BACK_ROOM) || inPlayerView(p.x, p.z)) return false;
   if (m.lane) {                    // a car needs a gap in its lane
     const list = m.lane.list, len = m.loop.length;
     for (const c of list) {
       const d = Math.abs(c.s - s), gap = Math.min(d, len - d);
-      if (gap < c.o.r + m.o.r + CAR_GAP * 2) return false;
+      if (gap < c.o.r + m.o.r + (coupled(c, m) ? 0 : CAR_GAP * 2)) return false;
     }
-    m.s = s;
+    m.s = s; m.pace = 1;
     list.push(m);
     list.sort((a, b) => a.s - b.s);
   } else { m.s = s; _walkers.push(m); }
@@ -140,6 +166,12 @@ function poseMover(m) {
     mesh.position.y = o.baseY + Math.abs(Math.sin(m.s * 0.55)) * 0.7;
     const dx = m.speed < 0 ? -p.dx : p.dx, dz = m.speed < 0 ? -p.dz : p.dz;
     mesh.rotation.y = m.headX ? Math.atan2(-dz, dx) : Math.atan2(dx, dz);
+    if (m.roll) {                  // turned about its middle, with a hop now and then
+      const a = Math.abs(m.s) / m.roll, c = m.roll;
+      mesh.rotation.order = 'YXZ'; mesh.rotation.z = -a % (Math.PI * 2);
+      mesh.position.x = p.x - dx * c * Math.sin(a); mesh.position.z = p.z - dz * c * Math.sin(a);
+      mesh.position.y = o.baseY + c - c * Math.cos(a) + Math.abs(Math.sin(m.s * 0.07)) * 2.5;
+    }
   } else mesh.rotation.y = Math.atan2(-p.dz, p.dx);
   mesh.updateMatrix();
 }
@@ -174,9 +206,14 @@ function trafficUpdate(dt) {
       if (o.falling || _held(o)) continue;
       let step = m.speed * dt;
       const ahead = list[(i + 1) % list.length];      // never into the back of a car that has stopped
+      const pulled = m.train !== undefined && !m.engine, behind = pulled && ahead !== m && coupled(m, ahead);
+      if (pulled) {                                   // catch up with its train; roll out when it leads without an engine
+        if (behind) { m.pace = 1; step *= 1.35; }
+        else step *= m.pace = Math.max(0, m.pace - dt * 0.2);
+      }
       if (ahead !== m && !ahead.o.falling && !ahead.o.dead) {
         let gap = ahead.s - m.s; if (gap < 0) gap += len;
-        step = Math.max(0, Math.min(step, gap - o.r - ahead.o.r - CAR_GAP));
+        step = Math.max(0, Math.min(step, gap - o.r - ahead.o.r - (behind ? COUPLING : CAR_GAP)));
       }
       if (!step) continue;
       m.s += step; if (m.s >= len) m.s -= len;

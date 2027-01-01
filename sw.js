@@ -1,6 +1,6 @@
 // Service worker: caches the whole game so it loads instantly and works
 // offline once installed. Bump with GAME_VERSION in js/config.js (MAJOR.MINOR.PATCH).
-const CACHE = 'voidrush-2.45.000';
+const CACHE = 'voidrush-2.46.000';
 const ASSETS = [
   './',
   './index.html',
@@ -19,8 +19,12 @@ const ASSETS = [
   './js/items/city-street.js',
   './js/items/city-homes.js',
   './js/items/city-big.js',
+  './js/items/west.js',
+  './js/items/west-big.js',
   './js/traffic.js',
+  './js/levels/plan-tools.js',
   './js/levels/city-plan.js',
+  './js/levels/desert-plan.js',
   './js/spatial.js',
   './js/save.js',
   './js/cosmetics.js',

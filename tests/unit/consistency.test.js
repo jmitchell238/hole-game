@@ -115,7 +115,7 @@ describe('sw.js CACHE and ASSETS consistency', () => {
 describe('Level files consistency', () => {
   test('every js/levels/*.js contains registerLevel( and required keys', () => {
     const levelsDir = path.join(ROOT, 'js/levels');
-    const files = fs.readdirSync(levelsDir).filter(f => f.endsWith(".js") && !f.endsWith("-plan.js"));
+    const files = fs.readdirSync(levelsDir).filter(f => f.endsWith(".js") && !f.endsWith("-plan.js") && f !== "plan-tools.js");
     assert(files.length > 0, 'should have at least one level file');
 
     const requiredKeys = ['id', 'name', 'world', 'generate', 'populate'];

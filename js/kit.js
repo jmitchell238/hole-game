@@ -44,16 +44,64 @@ KIT_MAT.onBeforeCompile = shader => {
 };
 KIT_MAT.customProgramCacheKey = () => 'kit';
 
+// Performance mode has the sky light only, and that depends on nothing but how
+// far up a face looks. So its shapes carry that share beside the color (the
+// fourth number) instead of a normal, and the corners do all of the work.
+const KIT_FLAT_MAT = new THREE.ShaderMaterial({
+  uniforms: { sky: { value: new THREE.Color() }, ground: { value: new THREE.Color() } },
+  vertexShader: `
+    attribute vec4 color; attribute float tint;
+    uniform vec3 sky; uniform vec3 ground;
+    varying vec3 vShown;
+    void main() {
+      vec3 c = color.rgb * mix(ground, sky, color.a);
+      #ifdef USE_INSTANCING_COLOR
+        c *= mix(vec3(1.0), instanceColor, tint);
+      #endif
+      c = min(c, 1.0);
+      vShown = mix(1.055 * pow(c, vec3(0.41666)) - 0.055, c * 12.92, vec3(lessThan(c, vec3(0.0031308))));
+      vec4 p = vec4(position, 1.0);
+      #ifdef USE_INSTANCING
+        p = instanceMatrix * p;
+      #endif
+      gl_Position = projectionMatrix * (modelViewMatrix * p);
+    }`,
+  fragmentShader: `
+    varying vec3 vShown;
+    void main() { gl_FragColor = vec4(vShown, 1.0); }`,
+});
+/** Take the level's sky light over (setLights in engine.js). */
+function kitFlatLight() {
+  KIT_FLAT_MAT.uniforms.sky.value.copy(hemi.color).multiplyScalar(hemi.intensity);
+  KIT_FLAT_MAT.uniforms.ground.value.copy(hemi.groundColor).multiplyScalar(hemi.intensity);
+}
+
+// The shapes an item can have:
+//   full    everything
+//   lite    the cheap version
+//   tiny    for an item a few pixels wide: the lite parts with fewer sides,
+//           without the parts too small to make out
+//   shadow, tinyShadow   outlines only
+//   flat    lite for KIT_FLAT_MAT; flat1 to flat3 leave out more and more
+// least: parts under this share of the item's size are left out. sides: most
+// sides of anything round.
+const KIT_KINDS = {
+  full: {}, lite: { lite: true }, tiny: { lite: true, least: 0.3, sides: 4 },
+  shadow: { lite: true, shadow: true }, tinyShadow: { lite: true, shadow: true, least: 0.3, sides: 4 },
+  flat: { lite: true, flat: true }, flat1: { lite: true, flat: true, least: 0.08, sides: 8 },
+  flat2: { lite: true, flat: true, least: 0.18, sides: 5 }, flat3: { lite: true, flat: true, least: 0.35, sides: 4 },
+};
+
 const KIT_FACES = {        // window walls: which way they look and run
   s: { n: [0, 0, 1], u: [1, 0, 0] }, n: { n: [0, 0, -1], u: [-1, 0, 0] },
   e: { n: [1, 0, 0], u: [0, 0, -1] }, w: { n: [-1, 0, 0], u: [0, 0, 1] },
 };
 
-/** Start an item. lite: cheap version (Performance mode and shadows).
- *  shadow: only the outline matters, so windows are left out. */
+/** Start an item. cfg: one of KIT_KINDS. */
 function makeKit(cfg) {
-  const lite = !!(cfg && cfg.lite), shadow = !!(cfg && cfg.shadow);
-  const pos = [], nrm = [], col = [], tnt = [];
+  const { lite = false, shadow = false, flat = false, least = 0, sides = 99 } = cfg || {};
+  let pos = [], nrm = [], col = [], tnt = [];
+  const ends = [];                      // where each part's corners stop
   const m = new THREE.Matrix4(), e = new THREE.Euler();
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
 
@@ -84,7 +132,33 @@ function makeKit(cfg) {
       const rgb = t ? hexToLinear(C[i / 3]) : litColor(hexToLinear(C[i / 3]));
       col.push(rgb[0], rgb[1], rgb[2]); tnt.push(t);
     }
+    ends.push(tnt.length);
     return k;
+  };
+  /** Leave out the parts that are too small to make out at a few pixels. */
+  const dropSmallParts = () => {
+    const parts = ends.map((end, i) => ({ from: i ? ends[i - 1] : 0, end, lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] }));
+    const all = { lo: [1e9, 1e9, 1e9], hi: [-1e9, -1e9, -1e9] };
+    const widest = p => {                       // size of a part's widest side
+      const d = p.hi.map((v, j) => v - p.lo[j]).sort((q, r) => r - q);
+      return Math.sqrt(d[0] * d[1]);
+    };
+    for (const p of parts) {
+      for (let v = p.from * 3; v < p.end * 3; v++) {
+        p.lo[v % 3] = Math.min(p.lo[v % 3], pos[v]); p.hi[v % 3] = Math.max(p.hi[v % 3], pos[v]);
+      }
+      p.size = widest(p);
+      for (let j = 0; j < 3; j++) { all.lo[j] = Math.min(all.lo[j], p.lo[j]); all.hi[j] = Math.max(all.hi[j], p.hi[j]); }
+    }
+    parts.sort((p, q) => q.size - p.size);      // the biggest part always stays
+    const limit = least * widest(all), keep = parts.filter((p, i) => !i || p.size >= limit);
+    // Nothing floats: a tree keeps its trunk
+    const height = all.hi[1] - all.lo[1], stands = p => p.lo[1] - all.lo[1] < height * 0.25;
+    if (!keep.some(stands)) keep.push(parts.find(stands));
+    const at = [];
+    for (const p of keep) for (let v = p.from; v < p.end; v++) at.push(v);
+    const of3 = list => at.flatMap(v => [list[v * 3], list[v * 3 + 1], list[v * 3 + 2]]);
+    pos = of3(pos); nrm = of3(nrm); col = of3(col); tnt = at.map(v => tnt[v]);
   };
   const wantBottom = y => !lite || y <= 0.01;   // undersides show when an item tips
 
@@ -115,8 +189,8 @@ function makeKit(cfg) {
     cyl(rTop, rBottom, h, color, x, y, z, o) {
       begin();
       const big = Math.max(rTop, rBottom);
-      const seg = Math.max(3, (o && o.seg) ? (lite ? Math.min(o.seg, 6) : o.seg)
-        : lite ? (big > 12 ? 10 : 6) : big > 12 ? 20 : big > 4 ? 14 : big > 1.2 ? 10 : 6);
+      const seg = Math.max(3, (o && o.seg) ? (lite ? Math.min(o.seg, 6, sides) : o.seg)
+        : lite ? Math.min(big > 12 ? 10 : 6, sides) : big > 12 ? 20 : big > 4 ? 14 : big > 1.2 ? 10 : 6);
       const top = o && o.topColor !== undefined ? o.topColor : color;
       const H = h / 2, ny = (rBottom - rTop) / h, nl = Math.hypot(1, ny);
       const at = i => { const t = (i + 0.5) / seg * Math.PI * 2; return [Math.sin(t), Math.cos(t)]; };
@@ -127,8 +201,10 @@ function makeKit(cfg) {
         const q0 = [s0 * rTop, H, c0 * rTop], q1 = [s1 * rTop, H, c1 * rTop];
         if (rBottom > 0) triN(p0, p1, rTop > 0 ? q1 : q0, n0, n1, n1, color);
         if (rTop > 0) triN(p0, q1, q0, n0, n1, n0, color);
-        if (rTop > 0) tri([0, H, 0], q0, q1, top);
-        if (rBottom > 0 && wantBottom(y)) tri([0, -H, 0], p1, p0, color);
+        if (i === 0 || i === seg - 1) continue;    // the ends fan out from the first corner
+        const [sf, cf] = at(0);
+        if (rTop > 0) tri([sf * rTop, H, cf * rTop], q0, q1, top);
+        if (rBottom > 0 && wantBottom(y)) tri([sf * rBottom, -H, cf * rBottom], p1, p0, color);
       }
       return put(x, y + H, z, o);
     },
@@ -136,7 +212,7 @@ function makeKit(cfg) {
     ball(r, color, x, y, z, o) {
       begin();
       const sx = (o && o.sx) || 1, sy = (o && o.sy) || 1, sz = (o && o.sz) || 1;
-      const seg = Math.max(4, lite ? Math.min((o && o.seg) || 6, 6) : (o && o.seg) || (r > 5 ? 12 : r > 2 ? 10 : 8));
+      const seg = Math.max(4, lite ? Math.min((o && o.seg) || 6, 6, sides) : (o && o.seg) || (r > 5 ? 12 : r > 2 ? 10 : 8));
       const rows = Math.max(3, Math.round(seg * 0.55));
       const pt = (i, j) => {
         const v = j / rows * Math.PI, t = i / seg * Math.PI * 2, s = Math.sin(v);
@@ -144,7 +220,7 @@ function makeKit(cfg) {
         const nn = [q[0] / sx, q[1] / sy, q[2] / sz], l = Math.hypot(...nn) || 1;
         return [[q[0] * r * sx, q[1] * r * sy, q[2] * r * sz], [nn[0] / l, nn[1] / l, nn[2] / l]];
       };
-      for (let j = 0; j < rows; j++) for (let i = 0; i < seg; i++) {
+      for (let j = least >= 0.15 ? 1 : 0; j < rows; j++) for (let i = 0; i < seg; i++) {   // small: open below
         const p = pt(i, j), q = pt(i + 1, j), s = pt(i + 1, j + 1), t = pt(i, j + 1);
         if (j > 0) triN(p[0], q[0], s[0], p[1], q[1], s[1], color);
         if (j < rows - 1) triN(p[0], s[0], t[0], p[1], s[1], t[1], color);
@@ -199,7 +275,7 @@ function makeKit(cfg) {
     lathe(prof, color, x, y, z, o) {
       begin();
       const big = Math.max(...prof.map(p => p[0]));
-      const seg = Math.max(3, lite ? Math.min((o && o.seg) || 8, 8) : (o && o.seg) || (big > 12 ? 20 : big > 3 ? 14 : 10));
+      const seg = Math.max(3, lite ? Math.min((o && o.seg) || 8, 8, sides) : (o && o.seg) || (big > 12 ? 20 : big > 3 ? 14 : 10));
       const H = prof[prof.length - 1][1] / 2;
       for (let j = 0; j < prof.length - 1; j++) {
         const [ra, ya] = prof[j], [rb, yb] = prof[j + 1], dr = rb - ra, dy = yb - ya, l = Math.hypot(dr, dy) || 1;
@@ -215,10 +291,10 @@ function makeKit(cfg) {
       }
       const cap = (r, h, up) => {
         if (r <= 0) return;
-        for (let i = 0; i < seg; i++) {
+        for (let i = 1; i < seg - 1; i++) {
           const t0 = i / seg * Math.PI * 2, t1 = (i + 1) / seg * Math.PI * 2;
           const p = [Math.sin(t0) * r, h, Math.cos(t0) * r], q = [Math.sin(t1) * r, h, Math.cos(t1) * r];
-          if (up) tri([0, h, 0], p, q, color); else tri([0, h, 0], q, p, color);
+          if (up) tri([0, h, r], p, q, color); else tri([0, h, r], q, p, color);
         }
       };
       cap(prof[prof.length - 1][0], H, true);
@@ -229,11 +305,12 @@ function makeKit(cfg) {
     /** Window grid just proud of a wall. x, z: a point on the wall under the
      *  middle of the grid; y: bottom of the grid; w, h: size of the whole grid.
      *  lit: share of panes with the light on (0..1); litColor; frame: color of
-     *  the panel behind the panes. In lite, one strip a row. */
+     *  the panel behind the panes. In lite, one strip a row; in smaller shapes, fewer rows. */
     panes(face, opt, x, y, z) {
       if (shadow) return k;
-      const F = KIT_FACES[face], { w, h, cols = 1, rows = 1, color = 0x3f8fc4 } = opt;
-      const gap = opt.gap !== undefined ? opt.gap : Math.min(w / cols, h / rows) * 0.25;
+      const F = KIT_FACES[face], { w, h, cols = 1, color = 0x3f8fc4 } = opt;
+      const asked = opt.rows || 1, rows = least ? Math.min(asked, Math.round(1 / least)) : asked;
+      const gap = (opt.gap !== undefined ? opt.gap : Math.min(w / cols, h / asked) * 0.25) * asked / rows;
       const lit = opt.lit !== undefined ? opt.lit : 0.12, litColor = opt.litColor || 0xffd97a;
       const plate = (u0, u1, v0, v1, out, c2) => {
         const pt = (u, v) => [F.u[0] * u + F.n[0] * out, v, F.u[2] * u + F.n[2] * out];
@@ -257,6 +334,7 @@ function makeKit(cfg) {
     get tris() { return pos.length / 9; },
 
     build() {
+      if (least) dropSmallParts();
       const count = pos.length / 3;
       let top = 0;
       for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]);
@@ -278,7 +356,7 @@ function makeKit(cfg) {
         const t = (i - i % 3) * 3;             // where its triangle starts
         if (shadow && Math.max(nrm[t + 1], nrm[t + 4], nrm[t + 7]) < -0.55) continue;
         const key = shadow ? code(pos, j) :
-          [code(pos, j), code(nrm, j), colors[j], colors[j + 1], colors[j + 2], tnt[i]].join();
+          [code(pos, j), flat ? Math.round(nrm[j + 1] * 1e3) : code(nrm, j), colors[j], colors[j + 1], colors[j + 2], tnt[i]].join();
         let at = seen.get(key);
         if (at === undefined) { seen.set(key, at = keep.length); keep.push(i); }
         index.push(at);
@@ -293,9 +371,18 @@ function makeKit(cfg) {
       g.setAttribute('position', new THREE.BufferAttribute(pick(pos, 3, Float32Array), 3));
       g.userData.shared = true;             // never disposed when one item is eaten
       if (shadow) return g;
+      g.setAttribute('tint', new THREE.BufferAttribute(pick(tnt, 1, Float32Array), 1));
+      if (flat) {
+        const look = new Uint16Array(keep.length * 4);
+        keep.forEach((i, n) => {
+          for (let j = 0; j < 3; j++) look[n * 4 + j] = colors[i * 3 + j];
+          look[n * 4 + 3] = Math.round((0.5 + 0.5 * nrm[i * 3 + 1]) * 65535);
+        });
+        g.setAttribute('color', new THREE.BufferAttribute(look, 4, true));
+        return g;
+      }
       g.setAttribute('normal', new THREE.BufferAttribute(pick(nrm, 3, Float32Array), 3));
       g.setAttribute('color', new THREE.BufferAttribute(pick(colors, 3, Uint16Array), 3, true));
-      g.setAttribute('tint', new THREE.BufferAttribute(pick(tnt, 1, Float32Array), 1));
       return g;
     },
   };
@@ -303,11 +390,11 @@ function makeKit(cfg) {
 }
 
 /** Geometry of one variant, built the first time it is needed.
- *  kind: 'full', 'lite' or 'shadow'. */
+ *  kind: one of KIT_KINDS. */
 function kitGeometry(item, variant, kind) {
   const v = item.variants[variant];
   if (!v[kind]) {
-    const k = makeKit({ lite: kind !== 'full', shadow: kind === 'shadow' });
+    const k = makeKit(KIT_KINDS[kind]);
     v.build(k);
     v[kind] = k.build();
   }
@@ -319,7 +406,7 @@ function registerItem(name, stats, variants, opts) {
   const o = opts || {};
   const item = KIT[name] = {
     name, stats, clutter: !!o.clutter,
-    variants: variants.map(build => ({ build, full: null, lite: null, shadow: null })),
+    variants: variants.map(build => ({ build })),       // and its shapes, by kind
     tints: o.tints || null,
   };
   STATS[name] = stats;
@@ -329,5 +416,6 @@ function registerItem(name, stats, variants, opts) {
 
 /** A mesh of one variant, sharing its geometry with every other copy. */
 function kitMesh(item, variant) {
-  return new THREE.Mesh(kitGeometry(item, variant, GFX.lowEnd ? 'lite' : 'full'), KIT_MAT);
+  return GFX.lowEnd ? new THREE.Mesh(kitGeometry(item, variant, 'flat'), KIT_FLAT_MAT)
+    : new THREE.Mesh(kitGeometry(item, variant, 'full'), KIT_MAT);
 }
