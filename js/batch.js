@@ -12,13 +12,21 @@ const CLUTTER_KEEP_LITE = 0.6;     // share of clutter kept in Performance mode
 // thing seen from far up loses its shadow a little earlier.
 const SPECK = { perf: 0.015, mobile: 0.0125, desktop: 0.011 };
 const SHADOW_SPECK = 1.8;
-const LITE_PX = 8;                 // items under this radius on screen use the cheap shape
+// An item's shapes from near to far (KIT_KINDS in kit.js), and the radius on
+// screen, in page pixels, under which it changes to the next one. Performance
+// mode draws less than one dot for every two page pixels, so it changes early:
+// what a shape leaves out is never more than about five dots wide.
+const SHAPES = {
+  perf: { solid: ['flat', 'flat1', 'flat2', 'flat3'], under: [75, 42, 24] },
+  high: { solid: ['full', 'lite', 'tiny'], shadow: ['shadow', 'shadow', 'tinyShadow'], under: [8, 5] },
+};
+const NEW_SHAPES = 2;              // most shapes made in one frame, so that nothing stalls
 const CLEAR_HEIGHT = 14;           // only taller things can hide the hole
 const CLEAR_STUB = 3;              // how much stays above ground when one sinks away
 const CLEAR_IN = 9, CLEAR_OUT = 5; // how fast it sinks and comes back
 
 let _batchGroup = null;
-let _batches = [];                 // { item, variant, list, solid, shadow }
+let _batches = [];                 // { item, variant, list, solid, shadow, level }
 let _batchOf = new Map();          // 'name#variant' -> batch
 let _batchDirty = false;
 let _batchCount = 0;               // items added this match
@@ -111,21 +119,22 @@ function _buildBatches() {
   _batchDirty = false;
   _batchGroup = new THREE.Group();
   _batchGroup.matrixAutoUpdate = false;
-  const kind = GFX.lowEnd ? 'lite' : 'full', sun = sunShadowsOn();
+  const shapes = GFX.lowEnd ? SHAPES.perf : SHAPES.high, sun = sunShadowsOn();
+  if (GFX.lowEnd) kitFlatLight();
   const tops = new Map();                 // stack -> height of its highest slice
   for (const b of _batches) for (const o of b.list)
     if (o.stackId) tops.set(o.stackId, Math.max(tops.get(o.stackId) || 0, o.baseY + o.h));
   for (const b of _batches) {
     const n = b.list.length;
-    b.far = false;
-    b.solid = _instanced(kitGeometry(b.item, b.variant, kind), KIT_MAT, n);
+    b.level = 0;
+    b.solid = _instanced(kitGeometry(b.item, b.variant, shapes.solid[0]), GFX.lowEnd ? KIT_FLAT_MAT : KIT_MAT, n);
     const colors = new Float32Array(n * 3).fill(1);
     b.solid.instanceColor = new THREE.InstancedBufferAttribute(colors, 3);
     b.tinted = b.list.some(o => o.tint);
     if (b.tinted) b.solid.instanceColor.setUsage(THREE.DynamicDrawUsage);
     _batchGroup.add(b.solid);
     if (sun) {
-      b.shadow = _instanced(kitGeometry(b.item, b.variant, 'shadow'), SHADOW_MAT, n, b.solid.instanceMatrix);
+      b.shadow = _instanced(kitGeometry(b.item, b.variant, shapes.shadow[0]), SHADOW_MAT, n, b.solid.instanceMatrix);
       _batchGroup.add(b.shadow);
     }
     for (const o of b.list) if (o.stackId) o._top = tops.get(o.stackId);
@@ -156,6 +165,24 @@ function _hidesHole(o) {
   return o._top > _sight.y * along / _sight.d;     // taller than the line of sight there
 }
 
+/** Send numbers from..to of a buffer, and whatever is still waiting, to the
+ *  graphics chip. three.js sets the count back to -1 once it has done so. */
+function _upload(attr, from, to) {
+  const u = attr.updateRange;
+  if (u.count > 0) { from = Math.min(from, u.offset); to = Math.max(to, u.offset + u.count); }
+  u.offset = from; u.count = to - from;
+  attr.needsUpdate = true;
+}
+
+const _slot = new Float32Array(16);       // rounds like the buffers, to compare with them
+/** Put _slot[0..size] into a buffer at `at`. Returns whether that changed it. */
+function _write(out, at, size) {
+  let changed = false;
+  for (let j = 0; j < size; j++)
+    if (out[at + j] !== _slot[j]) { out[at + j] = _slot[j]; changed = true; }
+  return changed;
+}
+
 /** Copy what is in view into the batches. Call after the camera has moved. */
 function batchDraw(dt) {
   if (!_batches.length) { _batchDrawn = 0; return; }
@@ -181,11 +208,13 @@ function batchDraw(dt) {
     _sight.x = player.x; _sight.z = player.z; _sight.ux = cx / d; _sight.uz = cz / d;
     _sight.d = d; _sight.y = camera.position.y; _sight.r = player.r;
   }
+  const shapes = GFX.lowEnd ? SHAPES.perf : SHAPES.high, under = shapes.under;
   const lean = GFX.lowEnd ? 0 : 0.5;               // the middle of item and shadow together
   const shx = SHADOW_SLOPE.x * lean, shz = SHADOW_SLOPE.z * lean;
   const kIn = 1 - Math.exp(-CLEAR_IN * dt), kOut = 1 - Math.exp(-CLEAR_OUT * dt);
   const blobM = _blobs ? _blobs.instanceMatrix.array : null;
-  let blobN = 0, drawn = 0;
+  let blobN = 0, drawn = 0, toMake = NEW_SHAPES;
+  let blobFrom = Infinity, blobTo = 0;
 
   for (let bi = 0; bi < _batches.length; bi++) {
     const b = _batches[bi], list = b.list;
@@ -193,14 +222,17 @@ function batchDraw(dt) {
     // Every copy has the same size, so size is judged once
     const seenSize = Math.max(b.item.stats.r, b.item.stats.h * 0.45);
     const speck = seenSize < smallest, shaded = seenSize >= smallest * SHADOW_SPECK;
-    if (!GFX.lowEnd) {                             // with some slack, so it never flickers
-      const px = seenSize * pxPerUnit;
-      if (b.far ? px > LITE_PX * 1.1 : px < LITE_PX) {
-        b.far = !b.far;
-        b.solid.geometry = kitGeometry(b.item, b.variant, b.far ? 'lite' : 'full');
-      }
+    const px = seenSize * pxPerUnit;
+    let level = b.level;                           // with some slack, so it never flickers
+    while (level < under.length && px < under[level]) level++;
+    while (level > 0 && px > under[level - 1] * 1.1) level--;
+    if (level !== b.level && (b.item.variants[b.variant][shapes.solid[level]] || toMake-- > 0)) {
+      b.level = level;
+      b.solid.geometry = kitGeometry(b.item, b.variant, shapes.solid[level]);
+      if (b.shadow) b.shadow.geometry = kitGeometry(b.item, b.variant, shapes.shadow[level]);
     }
-    let n = 0;
+    // Most things stand still, so only the slots that changed are sent
+    let n = 0, from = Infinity, to = 0, colFrom = Infinity, colTo = 0;
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o.dead) {                                // eaten for good: close the gap
@@ -229,38 +261,35 @@ function batchDraw(dt) {
       }
 
       if (mesh.matrixAutoUpdate) mesh.updateMatrix();
-      const e = mesh.matrix.elements, at = n * 16;
-      for (let j = 0; j < 16; j++) out[at + j] = e[j];
-      if (o._sink > 0) out[at + 13] -= o._sink * (o._top - CLEAR_STUB);
+      const e = mesh.matrix.elements;
+      _slot.set(e);
+      if (o._sink > 0) _slot[13] -= o._sink * (o._top - CLEAR_STUB);
+      if (_write(out, n * 16, 16)) { if (n < from) from = n; to = n + 1; }
       if (b.tinted) {
-        const t = o.tint, c = n * 3;
-        if (t) { col[c] = t[0]; col[c + 1] = t[1]; col[c + 2] = t[2]; }
-        else col[c] = col[c + 1] = col[c + 2] = 1;
+        const t = o.tint;
+        _slot[0] = t ? t[0] : 1; _slot[1] = t ? t[1] : 1; _slot[2] = t ? t[2] : 1;
+        if (_write(col, n * 3, 3)) { if (n < colFrom) colFrom = n; colTo = n + 1; }
       }
       n++;
       if (blobM && shaded && !moving && o.baseY < 0.5) {
-        const q = blobN * 16;
-        blobM.fill(0, q, q + 16);
-        blobM[q] = blobM[q + 5] = blobM[q + 10] = o.r;
-        blobM[q + 12] = e[12]; blobM[q + 13] = 0.08; blobM[q + 14] = e[14]; blobM[q + 15] = 1;
+        _slot.fill(0);
+        _slot[0] = _slot[5] = _slot[10] = o.r;
+        _slot[12] = e[12]; _slot[13] = 0.08; _slot[14] = e[14]; _slot[15] = 1;
+        if (_write(blobM, blobN * 16, 16)) { if (blobN < blobFrom) blobFrom = blobN; blobTo = blobN + 1; }
         blobN++;
       }
     }
     b.solid.count = n;
     b.solid.visible = n > 0;
     if (b.shadow) { b.shadow.count = n; b.shadow.visible = n > 0 && shaded; }
-    if (n) {
-      const im = b.solid.instanceMatrix;
-      im.updateRange.count = n * 16; im.needsUpdate = true;
-      if (b.tinted) { b.solid.instanceColor.updateRange.count = n * 3; b.solid.instanceColor.needsUpdate = true; }
-    }
+    if (to) _upload(b.solid.instanceMatrix, from * 16, to * 16);
+    if (colTo) _upload(b.solid.instanceColor, colFrom * 3, colTo * 3);
     drawn += n;
   }
   if (_blobs) {
     _blobs.count = blobN;
     _blobs.visible = blobN > 0;
-    _blobs.instanceMatrix.updateRange.count = blobN * 16;
-    _blobs.instanceMatrix.needsUpdate = true;
+    if (blobTo) _upload(_blobs.instanceMatrix, blobFrom * 16, blobTo * 16);
   }
   _batchDrawn = drawn;
 }
