@@ -5,8 +5,12 @@
 // The town is a 4x4 grid of blocks. Each block is one zone (park, downtown,
 // suburb ...) drawn by a function in ZONES, in block coordinates: middle at
 // 0,0, x east, z south, building ground from -104 to 104, sidewalk out to 122.
-// Every item goes through put(), which refuses a spot that is taken, in a lane
-// or on a walking line, so a template can suggest more than fits.
+// The placing, painting and filling up is done by js/levels/plan-tools.js, which
+// refuses a spot that is taken, in a lane or on a walking line, so a template can
+// suggest more than fits.
+if (typeof module !== 'undefined' && module.exports) Object.assign(globalThis, require('./plan-tools.js'));
+
+const { planCity, CITY_SIZES, CITY_HALF_WIDTH, CITY_TRUNK, CITY_VEHICLES, CITY_COLORS, CITY_PAD } = (function () {
 
 // name: [radius, height]. The builders in js/items/ keep to the same list.
 const CITY_SIZES = {
@@ -55,90 +59,21 @@ const CITY_COLORS = {
   stone: 0x9a958b, boards: 0xb98a5a, shallow: 0x5cbfd6, mid: 0x3f9cc4, deep: 0x2f7fae, soil: 0x8a5a3a,
 };
 
-/** The strip an item stands on: { x, z, dx, dz, half, w }, half along (dx, dz). */
-function cityFootprint(name, x, z, rot, out) {
-  const r = CITY_SIZES[name][0], w = CITY_HALF_WIDTH[name] || r, o = out || {};
-  o.x = x; o.z = z; o.w = w; o.half = r - w;
-  o.dx = Math.cos(rot || 0); o.dz = -Math.sin(rot || 0);
-  return o;
-}
-
-/** Shortest distance between two strips' centre lines. */
-function footprintDistance(a, b) {
-  const ends = f => [f.x - f.dx * f.half, f.z - f.dz * f.half, f.x + f.dx * f.half, f.z + f.dz * f.half];
-  if (!a.half && !b.half) return Math.hypot(a.x - b.x, a.z - b.z);
-  const p = ends(a), q = ends(b);
-  const toSeg = (x, z, s) => {
-    const ux = s[2] - s[0], uz = s[3] - s[1], l = ux * ux + uz * uz;
-    const t = l ? Math.max(0, Math.min(1, ((x - s[0]) * ux + (z - s[1]) * uz) / l)) : 0;
-    return Math.hypot(x - s[0] - ux * t, z - s[1] - uz * t);
-  };
-  const side = (s, x, z) => (s[2] - s[0]) * (z - s[1]) - (s[3] - s[1]) * (x - s[0]);
-  if (a.half && b.half && side(p, q[0], q[1]) * side(p, q[2], q[3]) < 0 && side(q, p[0], p[1]) * side(q, p[2], p[3]) < 0) return 0;
-  return Math.min(toSeg(p[0], p[1], q), toSeg(p[2], p[3], q), toSeg(q[0], q[1], p), toSeg(q[2], q[3], p));
-}
-
-/** Points along a loop with rounded corners, about `gap` apart. */
-function sampleLoop(loop, gap) {
-  const l = typeof makeLoop === 'function' ? makeLoop(loop.pts, loop.radius) : null, out = [];
-  if (!l) return out;
-  const n = Math.ceil(l.length / gap), pose = {};
-  for (let i = 0; i < n; i++) { loopPose(l, l.length * i / n, pose); out.push([pose.x, pose.z]); }
-  return out;
-}
-
 // ---- Zones --------------------------------------------------------------------
-const N = Math.PI, E = Math.PI / 2, S = 0, W = -Math.PI / 2;     // which way a front looks
+const { N, E, S, W } = FACE;
 const CARS = ['hatch', 'sedan', 'suv', 'pickup', 'hatch', 'sedan', 'taxi'];
 const HOUSES = ['housea', 'houseb', 'housec', 'housed'];
 const SHOPS = ['shopa', 'shopb', 'shopc', 'cafe'];
 const TREES = ['treeround', 'treeround', 'treeblossom', 'treepine'];
 
 /** A lawn with mown stripes. */
-function lawn(b, x, z, w, d, along) {
-  const c = CITY_COLORS;
-  b.rect(x, z, w, d, c.lawn);
-  const n = Math.max(2, Math.round((along ? w : d) / 13)), s = (along ? w : d) / n;
-  for (let i = 1; i < n; i += 2) {
-    if (along) b.rect(x - w / 2 + (i + 0.5) * s, z, s, d, c.lawn2);
-    else b.rect(x, z - d / 2 + (i + 0.5) * s, w, s, c.lawn2);
-  }
-}
-/** Paving in squares of two tones. */
-function tiles(b, x, z, w, d, size, c1, c2) {
-  b.rect(x, z, w, d, c1);
-  const nx = Math.max(1, Math.round(w / size)), nz = Math.max(1, Math.round(d / size)), tw = w / nx, td = d / nz;
-  for (let i = 0; i < nx; i++) for (let j = i % 2; j < nz; j += 2)
-    b.rect(x - w / 2 + (i + 0.5) * tw, z - d / 2 + (j + 0.5) * td, tw, td, c2);
-}
+function lawn(b, x, z, w, d, along) { b.stripes(x, z, w, d, 13, CITY_COLORS.lawn, CITY_COLORS.lawn2, along); }
 /** A row of parking bays along x with cars in about `full` of them. nose: 1 = pointing south. */
 function bays(b, x, z, n, full, nose, names) {
   const c = CITY_COLORS, bw = 13.5;
   for (let i = 0; i <= n; i++) b.rect(x + (i - n / 2) * bw, z, 0.9, 22, c.white);
   for (let i = 0; i < n; i++)
     if (b.rng() < full) b.put(b.pick(names || CARS), x + (i + 0.5 - n / 2) * bw, z + b.jit(1), nose > 0 ? -E : E);
-}
-/** People standing together, facing each other. */
-function group(b, x, z, names) {
-  const n = names.length, r = n < 3 ? 3.4 : 4.6, t0 = b.rng() * 6.28;
-  names.forEach((name, i) => {
-    const t = t0 + i / n * Math.PI * 2, px = Math.sin(t) * r, pz = Math.cos(t) * r;
-    b.put(name, x + px, z + pz, Math.atan2(-px, -pz));
-  });
-}
-/** Pigeons pecking about in a loose bunch. */
-function flock(b, x, z, n, name) {
-  for (let i = 0; i < n; i++) {
-    const t = i * 2.4 + b.rng() * 0.3, r = 3.2 * Math.sqrt(i + 0.35);
-    b.put(name || 'pigeon', x + Math.cos(t) * r, z + Math.sin(t) * r, b.rng() * 6.28);
-  }
-}
-/** The same thing at several spots. */
-function each(b, name, spots, f, o) { for (const [x, z, g] of spots) b.put(name, x, z, g !== undefined ? g : f || 0, o); }
-/** A pile of loose stuff in rows. */
-function pile(b, name, x, z, cols, rows, gap) {
-  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++)
-    if (b.rng() < 0.9) b.put(name, x + (i - (cols - 1) / 2) * gap, z + (j - (rows - 1) / 2) * gap, b.jit(0.3));
 }
 
 const ZONES = {
@@ -155,21 +90,21 @@ const ZONES = {
     b.disc(72, -72, 20, c.plaza); b.disc(-72, 72, 26, c.garden); b.ring(-72, 72, 9, 13, c.path);
     for (const [x, z] of [[-42, 88], [88, 40], [30, -92], [-94, 30]]) b.disc(x, z, 9, c.garden);
     b.put('bandstand', 72, -72, S); b.put('kiosk', 92, 26, W); b.put('kiosk', -92, -22, E, { t: 2 }); b.put('icecreamvan', 26, 94, 0);
-    flock(b, -72, -70, 5, 'duck');
+    b.flock(-72, -70, 5, 'duck');
     for (let i = 0; i < 8; i++) {
       const t = (i + 0.5) / 8 * Math.PI * 2, s = Math.sin(t), k = Math.cos(t);
       if (i % 2) b.put('bench2', s * 32, k * 32, t + N);             // benches look at the middle
       else b.put(i % 4 ? 'treeblossom' : 'treeround', s * 41, k * 41);
       b.put('planter', Math.sin(t + 0.34) * 24, Math.cos(t + 0.34) * 24);
     }
-    flock(b, 15, -8, 3); group(b, 17, 13, ['kid', 'kid', 'ball']); group(b, -16, -10, ['walker', 'pup']);
-    each(b, 'picnic', [[62, 80], [84, 66]], 0.4); group(b, 74, 78, ['kid', 'ball', 'kid']); b.put('foodcart', 54, 95, S);
+    b.flock(15, -8, 3); b.group(17, 13, ['kid', 'kid', 'ball']); b.group(-16, -10, ['walker', 'pup']);
+    b.each('picnic', [[62, 80], [84, 66]], 0.4); b.group(74, 78, ['kid', 'ball', 'kid']); b.put('foodcart', 54, 95, S);
     b.put('statue', -72, 72, S);
     for (let i = 0; i < 4; i++) { const t = (i + 0.5) / 4 * Math.PI * 2; b.put('flowerbed', -72 + Math.sin(t) * 20, 72 + Math.cos(t) * 20, t); }
     b.put('shrub', -96, -40);
-    each(b, 'treepine', [[-96, -96], [-50, -96], [96, 94], [-96, 96]]);
+    b.each('treepine', [[-96, -96], [-50, -96], [96, 94], [-96, 96]]);
     for (const [x, z] of [[96, -22], [30, -94], [-42, 92], [-96, 30]]) b.put(b.pick(TREES), x, z);
-    each(b, 'lamp', [[8, -72], [8, 72], [-72, 8], [72, -8]]); each(b, 'bin', [[-8, -74], [74, 8]]);
+    b.each('lamp', [[8, -72], [8, 72], [-72, 8], [72, -8]]); b.each('bin', [[-8, -74], [74, 8]]);
   },
 
   funfair(b) {
@@ -179,25 +114,25 @@ const ZONES = {
     b.rect(0, 30, 208, 14, c.path); b.disc(0, 32, 21, c.plaza3); b.disc(0, 32, 18, 0xe6dcc8);
     b.put('ferriswheel', 0, -52, S); b.put('fountain2', 0, 32, S);
     for (const s of [-1, 1]) {
-      each(b, 'stall2', [[s * 30, 8], [s * 30, 56], [s * 30, 76]], s > 0 ? W : E, { t: s + 2 });
+      b.each('stall2', [[s * 30, 8], [s * 30, 56], [s * 30, 76]], s > 0 ? W : E, { t: s + 2 });
       b.put('foodcart', s * 28, 95, s > 0 ? W : E); b.put('flowerbed', s * 52, -94);
-      b.put('bench2', s * 13, -7, N); each(b, 'planter', [[s * 11, 56], [s * 11, 80]]);
+      b.put('bench2', s * 13, -7, N); b.each('planter', [[s * 11, 56], [s * 11, 80]]);
       b.put('kiosk', s * 72, -88, S); b.disc(s * 74, -42, 23, c.sand);
-      b.put('slide', s * 82, -50, S); b.put('trampoline', s * 65, -34); group(b, s * 82, -32, ['kid', 'kid', 'ball']);
+      b.put('slide', s * 82, -50, S); b.put('trampoline', s * 65, -34); b.group(s * 82, -32, ['kid', 'kid', 'ball']);
     }
     b.disc(-76, 74, 20, c.plaza); b.put('bandstand', -76, 74, S); b.put('kiosk', 60, 48, W); b.put('icecreamvan', 78, 84, 0); b.put('van', -68, 8, 0);
-    group(b, 0, 3, ['walker', 'kid', 'walker']); group(b, -2, 68, ['walker', 'kid']); group(b, 3, 94, ['walker', 'walker', 'pup']);
-    flock(b, 74, 12, 4); each(b, 'cafetable', [[84, 50], [76, 62], [-54, 50]]);
-    each(b, 'lamp', [[-50, 20], [50, 20], [-92, 40], [92, 40]]); each(b, 'bin', [[44, 40], [-44, 40]]);
+    b.group(0, 3, ['walker', 'kid', 'walker']); b.group(-2, 68, ['walker', 'kid']); b.group(3, 94, ['walker', 'walker', 'pup']);
+    b.flock(74, 12, 4); b.each('cafetable', [[84, 50], [76, 62], [-54, 50]]);
+    b.each('lamp', [[-50, 20], [50, 20], [-92, 40], [92, 40]]); b.each('bin', [[44, 40], [-44, 40]]);
     for (const [x, z] of [[-96, -66], [96, -66], [-96, 12], [96, 4], [50, 96]]) b.put(b.pick(TREES), x, z);
-    each(b, 'shrub', [[-48, 97], [98, 64]]);
+    b.each('shrub', [[-48, 97], [98, 64]]);
   },
 
   downtown(b, k) {
     const c = CITY_COLORS;
-    tiles(b, 0, 0, 208, 208, 17.4, c.plaza, 0xcfc3ab);
+    b.tiles(0, 0, 208, 208, 17.4, c.plaza, 0xcfc3ab);
     for (const [x, z, w, d] of [[-37, -90, 14, 26], [37, 90, 14, 26], [90, -37, 26, 14], [-90, 37, 26, 14]]) { b.round(x, z, w + 2.4, d + 2.4, 5, c.kerb); b.round(x, z, w, d, 4, c.garden); }
-    b.round(0, 0, 80, 80, 16, c.plaza3); tiles(b, 0, 0, 64, 64, 10.7, 0xe6dcc8, c.plaza);
+    b.round(0, 0, 80, 80, 16, c.plaza3); b.tiles(0, 0, 64, 64, 10.7, 0xe6dcc8, c.plaza);
     const corner = b.shuffle([['glasstower', 'office', 'hotel', 'carpark'], ['glasstower', 'glasstower', 'office', 'apartments'],
       ['office', 'hotel', 'glasstower', 'carpark']][k % 3].slice());
     [[-73, -73], [73, -73], [73, 73], [-73, 73]].forEach(([x, z], i) => b.put(corner[i], x, z, z < 0 ? N : S, { v: i + k }));
@@ -216,11 +151,11 @@ const ZONES = {
       if (i % 2) b.put('bench2', s * 26, q * 26, t + N);
       b.put('planter', s * 35 + q * 9, q * 35 - s * 9); b.put('planter', s * 35 - q * 9, q * 35 + s * 9);
     }
-    each(b, 'treeblossom', [[33, -33]]); each(b, 'treeround', [[-33, 33]]);
-    flock(b, 17, 18, 4); group(b, -19, 18, ['walker', 'walker']); group(b, 18, -19, ['walker', 'walker', 'pup']);
+    b.each('treeblossom', [[33, -33]]); b.each('treeround', [[-33, 33]]);
+    b.flock(17, 18, 4); b.group(-19, 18, ['walker', 'walker']); b.group(18, -19, ['walker', 'walker', 'pup']);
     b.put('foodcart', -36, -60, E);
-    each(b, 'treeround', [[-37, -92], [92, -37]]); each(b, 'shrub', [[37, 84], [37, 96], [-84, 37], [-97, 37]]);
-    each(b, 'crate', [[37, -92], [-92, -37]]); b.put('drum', 37, -86);
+    b.each('treeround', [[-37, -92], [92, -37]]); b.each('shrub', [[37, 84], [37, 96], [-84, 37], [-97, 37]]);
+    b.each('crate', [[37, -92], [-92, -37]]); b.put('drum', 37, -86);
     b.put('bicycle', -36, 92, E); b.put('motorbike', 97, 37, E); b.put('cafetable', 60, 32); b.put('cafetable', -36, 80);
     for (const [x, z] of [[-99, -99], [99, 99]]) b.put(b.pick(['planter', 'newsbox']), x, z);
   },
@@ -229,18 +164,18 @@ const ZONES = {
   civic(b) {
     const c = CITY_COLORS;
     lawn(b, 0, 0, 208, 208, true);
-    b.rect(0, 0, 108, 208, c.kerb); b.rect(0, 0, 105, 208, c.plaza); tiles(b, 0, -2, 105, 42, 13, 0xe6dcc8, c.plaza2);
+    b.rect(0, 0, 108, 208, c.kerb); b.rect(0, 0, 105, 208, c.plaza); b.tiles(0, -2, 105, 42, 13, 0xe6dcc8, c.plaza2);
     b.rect(0, -2, 208, 20, c.path); b.disc(0, -2, 21, c.plaza3); b.disc(0, -2, 18, 0xe6dcc8);
     b.put('cityhall', 0, -60, S); b.put('museum', 0, 58, S); b.put('fountain2', 0, -2, S);
     for (const s of [-1, 1]) {
       b.round(s * 78, -36, 40, 26, 8, c.garden); b.round(s * 78, 32, 40, 26, 8, c.garden);
-      b.put('statue', s * 34, -2, S); each(b, 'flowerbed', [[s * 68, -34], [s * 86, -34], [s * 77, 32]]);
+      b.put('statue', s * 34, -2, S); b.each('flowerbed', [[s * 68, -34], [s * 86, -34], [s * 77, 32]]);
       b.put('bench2', s * 48, -9, S); b.put('bench2', s * 48, 6, N);
-      b.put('treeblossom', s * 68, -66); each(b, 'treeround', [[s * 92, -88], [s * 94, 82]]);
+      b.put('treeblossom', s * 68, -66); b.each('treeround', [[s * 92, -88], [s * 94, 82]]);
       b.put('hedge', s * 78, -17, 0);
-      each(b, 'planter', [[s * 25, -16], [s * 25, 12], [s * 49, -88]]); each(b, 'lamp', [[s * 40, 10], [s * 98, -13]]);
-      group(b, s * 74, -2, s > 0 ? ['walker', 'walker', 'kid'] : ['walker', 'pup']); group(b, s * 82, -76, ['walker', 'walker']);
-      flock(b, s * 88, 0, 3); b.put('bin', s * 60, 2); b.put('shrub', s * 48, -99);
+      b.each('planter', [[s * 25, -16], [s * 25, 12], [s * 49, -88]]); b.each('lamp', [[s * 40, 10], [s * 98, -13]]);
+      b.group(s * 74, -2, s > 0 ? ['walker', 'walker', 'kid'] : ['walker', 'pup']); b.group(s * 82, -76, ['walker', 'walker']);
+      b.flock(s * 88, 0, 3); b.put('bin', s * 60, 2); b.put('shrub', s * 48, -99);
     }
     b.put('kiosk', 66, 92, S, { t: 1 }); b.put('kiosk', -66, 92, S, { t: 3 }); b.put('foodcart', 64, -94, W); b.put('icecreamvan', -84, 62, 0); b.put('bandstand', 74, 60, S);
   },
@@ -253,21 +188,21 @@ const ZONES = {
     b.rect(31, 0, 6, 208, c.garden); b.rect(0, 31, 208, 6, c.garden);
     bays(b, 70, -86, 4, 0.8, 1); bays(b, 70, -42, 4, 0.8, -1); bays(b, -64, 54, 5, 0.75, 1);
     for (const x of [-80, -42, -4]) b.put('citybus', x, 88, 0, { t: x + 80 }); b.put('van', 2, 54, 0); b.put('van', 64, -64, 0); b.put('icecreamvan', 72, -8, 0);
-    tiles(b, 68, 68, 62, 62, 10.4, c.plaza, 0xd2a27e); b.rect(70, 14, 60, 22, c.plaza2);
+    b.tiles(68, 68, 62, 62, 10.4, c.plaza, 0xd2a27e); b.rect(70, 14, 60, 22, c.plaza2);
     b.put('kiosk', 52, 50, S); b.put('kiosk', 86, 50, S, { t: 2 }); b.put('foodcart', 48, 78, E); b.put('foodcart', 92, 78, W); b.put('billboard', 70, 94, S); b.put('stall2', 70, 66, S); b.put('fountain2', 72, 16, S);
-    each(b, 'cone2', [[-94, 68], [-80, 68], [-66, 68], [-52, 68], [-38, 68]]);
-    group(b, 60, 78, ['walker', 'kid', 'walker']); group(b, 82, 66, ['walker', 'walker']); group(b, 52, 20, ['kid', 'kid', 'ball']); group(b, 94, 12, ['walker', 'kid']); flock(b, 78, 84, 4);
+    b.each('cone2', [[-94, 68], [-80, 68], [-66, 68], [-52, 68], [-38, 68]]);
+    b.group(60, 78, ['walker', 'kid', 'walker']); b.group(82, 66, ['walker', 'walker']); b.group(52, 20, ['kid', 'kid', 'ball']); b.group(94, 12, ['walker', 'kid']); b.flock(78, 84, 4);
     for (const a of [-80, -20]) { b.put('shrub', a, 31); b.put('shrub', 31, a); } b.put('hedge', -50, 31, 0); b.put('hedge', 31, -50, E);
-    each(b, 'treeround', [[-94, -94], [6, -94], [-94, 6], [10, 8]]);
-    each(b, 'lamp', [[31, -96], [31, -4], [-98, 31], [4, 31]]); each(b, 'planter', [[-70, 14], [-52, 17], [17, -60], [17, -28]]); each(b, 'bin', [[40, 40], [98, 40]]);
-    each(b, 'motorbike', [[30, 84], [30, 92]], 0);
+    b.each('treeround', [[-94, -94], [6, -94], [-94, 6], [10, 8]]);
+    b.each('lamp', [[31, -96], [31, -4], [-98, 31], [4, 31]]); b.each('planter', [[-70, 14], [-52, 17], [17, -60], [17, -28]]); b.each('bin', [[40, 40], [98, 40]]);
+    b.each('motorbike', [[30, 84], [30, 92]], 0);
   },
 
   // Two rows of shops facing the street, a walking street behind them
   shopping(b, k) {
     const c = CITY_COLORS;
     b.rect(0, 0, 208, 208, c.plaza2);
-    tiles(b, 0, 0, 208, 30, 10.4, c.brick, 0xd18a66);
+    b.tiles(0, 0, 208, 30, 10.4, c.brick, 0xd18a66);
     b.rect(0, -98, 208, 12, c.plaza); b.rect(0, 98, 208, 12, c.plaza);
     const row = b.shuffle(SHOPS.concat(['shopa', 'shopb', 'shopc']));
     for (let i = 0; i < 6; i++) {
@@ -275,31 +210,31 @@ const ZONES = {
     }
     const big = b.shuffle(k % 2 ? ['apartments', 'cinema', 'apartments', 'apartments'] : ['apartments', 'apartments', 'office', 'apartments']).concat(k % 2 ? 'office' : 'hotel');
     [[-76, -45], [-24, -45], [28, -45], [77.5, -45], [77, 42]].forEach(([x, z], i) => b.put(big[i], x, z, z < 0 ? S : N, { v: i }));
-    tiles(b, -26, 44, 144, 52, 13, c.plaza, 0xe6dcc8);              // market square
+    b.tiles(-26, 44, 144, 52, 13, c.plaza, 0xe6dcc8);              // market square
     for (let i = 0; i < 3; i++) { b.put('stall2', -86 + i * 26, 34, S, { v: i, t: i }); b.put('stall2', -86 + i * 26, 59, N, { v: i + 1, t: i + 2 }); }
-    each(b, 'crate', [[-73, 33], [-47, 60]]);
-    group(b, -62, 46, ['walker', 'walker', 'kid']); group(b, -20, 38, ['walker', 'pup']); group(b, 26, 58, ['walker', 'walker']);
+    b.each('crate', [[-73, 33], [-47, 60]]);
+    b.group(-62, 46, ['walker', 'walker', 'kid']); b.group(-20, 38, ['walker', 'pup']); b.group(26, 58, ['walker', 'walker']);
     b.put('fountain2', 4, 46, S); b.put('kiosk', 34, 34, W); b.put('foodcart', 34, 62, W); b.put('foodcart', -16, 60, N);
     for (const x of [-92, -8, 64]) b.put('lamp', x, -11); for (const x of [-66, -14, 38]) b.put('planter', x, -11);
-    each(b, 'cafetable', [[-80, 9], [-68, 10], [30, 9], [54, 9]]); each(b, 'bench2', [[-14, 10], [82, 9]], N); each(b, 'treeblossom', [[-44, 10], [96, -10]]);
-    flock(b, 0, -3, 4); each(b, 'bicycle', [[20, -5], [-74, -5]], 0); each(b, 'bin', [[-2, 12], [68, 10]]); b.put('newsbox', -30, 11); each(b, 'shrub', [[99, 72]]);
-    each(b, 'motorbike', [[-98, 90], [98, -90]], E);
+    b.each('cafetable', [[-80, 9], [-68, 10], [30, 9], [54, 9]]); b.each('bench2', [[-14, 10], [82, 9]], N); b.each('treeblossom', [[-44, 10], [96, -10]]);
+    b.flock(0, -3, 4); b.each('bicycle', [[20, -5], [-74, -5]], 0); b.each('bin', [[-2, 12], [68, 10]]); b.put('newsbox', -30, 11); b.each('shrub', [[99, 72]]);
+    b.each('motorbike', [[-98, 90], [98, -90]], E);
   },
 
   // Supermarket, cinema and hotel round a car park, with a fuel station
   retail(b) {
     const c = CITY_COLORS;
-    b.rect(0, 0, 208, 208, c.asphalt2); b.rect(0, -66, 208, 76, c.plaza); tiles(b, 0, -33, 208, 12, 12, c.plaza3, c.plaza);
+    b.rect(0, 0, 208, 208, c.asphalt2); b.rect(0, -66, 208, 76, c.plaza); b.tiles(0, -33, 208, 12, 12, c.plaza3, c.plaza);
     b.put('supermarket', -72, -70, S); b.put('cinema', -6, -70, S); b.put('hotel', 66, -70, S);
     bays(b, -44, -10, 8, 0.75, 1); bays(b, -14, 34, 6, 0.75, -1); bays(b, -14, 60, 6, 0.6, 1);
     b.rect(-14, 47, 84, 3, c.garden); b.round(-78, 66, 54, 78, 8, c.plaza); b.put('apartments', -78, 62, S);
     b.rect(66, 52, 72, 84, c.drive); b.put('fuel', 70, 40, S); b.put('kiosk', 92, 74, W); b.put('van', 48, 66, 0); b.put('citybus', -2, 94, 0); b.put('billboard', 80, 97, S);
     b.put('icecreamvan', 66, -10, 0); b.put('shopb', 44, 88, S); b.put('foodcart', 92, -20, W);
-    each(b, 'crate', [[-98, -34], [-38, -36]]); each(b, 'scooter', [[-60, -36], [-56, -36], [-52, -36]], E); b.put('drum', 96, 40);
-    each(b, 'planter', [[24, -36], [40, -36], [92, -36]]);
-    each(b, 'treeround', [[-94, 94], [-36, 94], [28, 6]]); each(b, 'shrub', [[-78, 97], [-60, 97]]); b.put('shopc', -88, 22, W); each(b, 'treeblossom', [[96, -96]]);
-    each(b, 'cafetable', [[46, 6], [90, 4]]); group(b, -8, -36, ['walker', 'walker', 'kid']); group(b, 66, -34, ['walker', 'walker']); group(b, 68, 8, ['kid', 'kid', 'ball']); flock(b, 28, -14, 4);
-    each(b, 'cone2', [[31, 60], [31, 70], [98, 16]]); each(b, 'lamp', [[14, 14], [98, -4]]); each(b, 'bin', [[-100, -44], [12, -34]]);
+    b.each('crate', [[-98, -34], [-38, -36]]); b.each('scooter', [[-60, -36], [-56, -36], [-52, -36]], E); b.put('drum', 96, 40);
+    b.each('planter', [[24, -36], [40, -36], [92, -36]]);
+    b.each('treeround', [[-94, 94], [-36, 94], [28, 6]]); b.each('shrub', [[-78, 97], [-60, 97]]); b.put('shopc', -88, 22, W); b.each('treeblossom', [[96, -96]]);
+    b.each('cafetable', [[46, 6], [90, 4]]); b.group(-8, -36, ['walker', 'walker', 'kid']); b.group(66, -34, ['walker', 'walker']); b.group(68, 8, ['kid', 'kid', 'ball']); b.flock(28, -14, 4);
+    b.each('cone2', [[31, 60], [31, 70], [98, 16]]); b.each('lamp', [[14, 14], [98, -4]]); b.each('bin', [[-100, -44], [12, -34]]);
   },
 
   suburb(b, k) {
@@ -339,9 +274,9 @@ const ZONES = {
       }
       if (town && z > 0 && Math.abs(x) > 50) { b.round(x, z, 44, 40, 8, c.plaza); b.put('apartments', x, z, S, { v: g }); continue; }
       if (kind === 'pool') { b.round(x + s * 6, z, 24, 26, 5, c.plaza); b.put('pool', x + s * 6, z, 0); b.put('kid', x - s * 9, z - 8); b.put('ball', x - s * 9, z + 2); }
-      if (kind === 'play') { b.disc(x + s * 8, z - 4, 11, c.sand); b.put('slide', x + s * 9, z - 4, S); b.put('trampoline', x - s * 11, z + 6); group(b, x - s * 10, z - 10, ['kid', 'kid']); }
-      if (kind === 'grow') { b.rect(x + s * 8, z, 20, 26, c.soil); each(b, 'flowerbed', [[x + s * 8, z - 7], [x + s * 8, z + 5]], 0); b.put(b.pick(TREES), x - s * 11, z - 4); b.put('walker', x - s * 12, z + 9); }
-      if (kind === 'party') { b.disc(x, z, 13, c.plaza); b.put('picnic', x, z, 0.4); group(b, x + s * 12, z - 9, ['walker', 'walker']); b.put('pup', x - s * 11, z + 9); b.put(b.pick(TREES), x - s * 13, z - 9); }
+      if (kind === 'play') { b.disc(x + s * 8, z - 4, 11, c.sand); b.put('slide', x + s * 9, z - 4, S); b.put('trampoline', x - s * 11, z + 6); b.group(x - s * 10, z - 10, ['kid', 'kid']); }
+      if (kind === 'grow') { b.rect(x + s * 8, z, 20, 26, c.soil); b.each('flowerbed', [[x + s * 8, z - 7], [x + s * 8, z + 5]], 0); b.put(b.pick(TREES), x - s * 11, z - 4); b.put('walker', x - s * 12, z + 9); }
+      if (kind === 'party') { b.disc(x, z, 13, c.plaza); b.put('picnic', x, z, 0.4); b.group(x + s * 12, z - 9, ['walker', 'walker']); b.put('pup', x - s * 11, z + 9); b.put(b.pick(TREES), x - s * 13, z - 9); }
     }
   },
 
@@ -353,12 +288,12 @@ const ZONES = {
     for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) b.put('container', -84 + i * 26, 50 + j * 13, 0, { t: i + j * 2 });
     b.put('container', -66, 78, 0, { t: 3 }); b.put('container', -40, 78, 0, { t: 5 }); b.put('container', 88, -28, 0, { t: 1 }); b.put('container', 88, -14, 0, { t: 4 });
     b.put('digger', 16, -14, 0.5); b.put('digger', 62, 26, 2.6); b.put('van', -46, -24, 0); b.put('pickup', -80, -22, 0); b.put('firetruck', 24, 90, 0);
-    pile(b, 'crate', -16, -88, 3, 2, 6.4); pile(b, 'drum', -14, -58, 3, 2, 5); pile(b, 'crate', 32, 52, 2, 3, 6.4); pile(b, 'drum', 96, 26, 2, 2, 5);
-    each(b, 'cone2', [[-98, 20], [-76, 19], [-54, 18], [-32, 16], [48, -26], [62, -26]]);
-    group(b, 0, 20, ['walker', 'walker', 'walker']); group(b, 50, -40, ['walker', 'walker']); group(b, 84, 40, ['walker', 'pup']);
+    b.pile('crate', -16, -88, 3, 2, 6.4); b.pile('drum', -14, -58, 3, 2, 5); b.pile('crate', 32, 52, 2, 3, 6.4); b.pile('drum', 96, 26, 2, 2, 5);
+    b.each('cone2', [[-98, 20], [-76, 19], [-54, 18], [-32, 16], [48, -26], [62, -26]]);
+    b.group(0, 20, ['walker', 'walker', 'walker']); b.group(50, -40, ['walker', 'walker']); b.group(84, 40, ['walker', 'pup']);
     b.put('container', -6, 44, E, { t: 2 }); b.put('digger', 4, 70, 2.2); b.put('billboard', -8, 97, S); b.put('streetsign', 98, 14);
-    each(b, 'motorbike', [[-98, 8]], 0); each(b, 'shrub', [[-60, 97]]); each(b, 'treepine', [[50, 96], [-32, 96]]);
-    each(b, 'lamp', [[-30, -98], [50, -98], [-100, -36]]);
+    b.each('motorbike', [[-98, 8]], 0); b.each('shrub', [[-60, 97]]); b.each('treepine', [[50, 96], [-32, 96]]);
+    b.each('lamp', [[-30, -98], [50, -98], [-100, -36]]);
   },
 
   school(b) {
@@ -369,18 +304,18 @@ const ZONES = {
     // court with painted lines
     b.rect(66, -56, 66, 84, c.court2); b.rect(66, -56, 58, 76, c.court); b.rect(66, -56, 58, 1.2, c.white); b.ring(66, -56, 9, 10.2, c.white);
     for (const z of [-94, -18]) b.ringArc(66, z, 15, 1.2, z < -50 ? 0 : N, c.white);
-    group(b, 58, -70, ['kid', 'kid', 'ball']); group(b, 76, -44, ['kid', 'kid', 'kid']); group(b, 60, -30, ['kid', 'ball', 'kid']); b.put('ball', 88, -72);
+    b.group(58, -70, ['kid', 'kid', 'ball']); b.group(76, -44, ['kid', 'kid', 'kid']); b.group(60, -30, ['kid', 'ball', 'kid']); b.put('ball', 88, -72);
     // playground
     b.round(62, 34, 74, 56, 16, c.sand);
-    each(b, 'slide', [[42, 26], [84, 44]], S); each(b, 'trampoline', [[64, 20], [84, 20], [46, 50]]); group(b, 62, 38, ['kid', 'kid', 'ball']);
+    b.each('slide', [[42, 26], [84, 44]], S); b.each('trampoline', [[64, 20], [84, 20], [46, 50]]); b.group(62, 38, ['kid', 'kid', 'ball']);
     // homes on the south street, a chapel, a garden
     b.rect(62, 98, 84, 12, c.plaza); for (let i = 0; i < 3; i++) b.put('townhouse', 40 + i * 25.4, 84, S, { v: i, t: i });
     b.disc(-76, 62, 27, c.garden); b.put('church2', -76, 62, S); b.put('apartments', -18, 78, S); b.put('citybus', -76, -20, 0); b.put('icecreamvan', 2, -10, E); b.put('kiosk', 4, -90, S); b.put('fountain2', -20, 20, S); b.disc(-20, 20, 17, c.plaza3);
-    each(b, 'flowerbed', [[-66, 6], [-66, 24]], 0); each(b, 'bench2', [[-38, 40], [-40, 6]], E); b.put('picnic', -12, 46, 0.4);
-    each(b, 'bicycle', [[-40, -28], [-36, -28], [-32, -28], [-28, -28]], E); each(b, 'planter', [[2, -34], [-10, -34]]);
-    group(b, -52, -31, ['kid', 'kid', 'walker']); group(b, 6, 40, ['kid', 'pup']); flock(b, 4, 54, 4);
-    each(b, 'treeround', [[4, -66], [-94, 10], [96, 0]]); each(b, 'treeblossom', [[4, -48], [32, -2]]); each(b, 'shrub', [[-96, -98], [-98, 94], [-48, 98]]);
-    each(b, 'lamp', [[14, -30], [14, 34], [-54, 30]]); each(b, 'bin', [[12, -22]]);
+    b.each('flowerbed', [[-66, 6], [-66, 24]], 0); b.each('bench2', [[-38, 40], [-40, 6]], E); b.put('picnic', -12, 46, 0.4);
+    b.each('bicycle', [[-40, -28], [-36, -28], [-32, -28], [-28, -28]], E); b.each('planter', [[2, -34], [-10, -34]]);
+    b.group(-52, -31, ['kid', 'kid', 'walker']); b.group(6, 40, ['kid', 'pup']); b.flock(4, 54, 4);
+    b.each('treeround', [[4, -66], [-94, 10], [96, 0]]); b.each('treeblossom', [[4, -48], [32, -2]]); b.each('shrub', [[-96, -98], [-98, 94], [-48, 98]]);
+    b.each('lamp', [[14, -30], [14, 34], [-54, 30]]); b.each('bin', [[12, -22]]);
   },
 
   hospital(b) {
@@ -392,11 +327,11 @@ const ZONES = {
     bays(b, -60, 30, 6, 0.6, 1); bays(b, -60, 72, 6, 0.6, -1); b.put('van', -76, -22, 0); b.put('van', -28, -22, 0); b.put('firetruck', 4, -22, 0); b.put('taxi', -52, -22, 0);
     b.rect(20, 50, 9, 108, c.path); b.disc(20, 36, 27, c.path); b.disc(20, 36, 17, c.garden); b.put('fountain2', 20, 36, S); b.put('kiosk', 6, 88, S); b.put('cafe', 38, 86, S);
     for (let i = 0; i < 3; i++) { const t = (i + 0.5) / 3 * 6.283; b.put('bench2', 20 + Math.sin(t) * 24, 36 + Math.cos(t) * 24, t + N); }
-    each(b, 'cone2', [[14, -92], [20, -96], [54, -58], [57, -72], [54, -86]]);
-    each(b, 'flowerbed', [[36, 0], [6, 2]], 0); each(b, 'treeround', [[-6, 66], [46, -34]]); each(b, 'treeblossom', [[50, 60], [-96, -96]]);
-    each(b, 'shrub', [[-98, -26], [-14, -92]]); group(b, 20, 70, ['walker', 'walker']); group(b, 22, 0, ['walker', 'pup']); group(b, -40, -6, ['walker', 'walker', 'kid']); 
-    each(b, 'planter', [[-88, -8], [-62, -8], [-26, -8]]); each(b, 'motorbike', [[-12, 40], [-12, 46]], 0); flock(b, 48, 10, 4);
-    each(b, 'lamp', [[-100, 50], [-60, 50], [-18, 50]]); each(b, 'bin', [[-90, 50], [36, 16]]); each(b, 'crate', [[-98, -60], [-97, -52]]);
+    b.each('cone2', [[14, -92], [20, -96], [54, -58], [57, -72], [54, -86]]);
+    b.each('flowerbed', [[36, 0], [6, 2]], 0); b.each('treeround', [[-6, 66], [46, -34]]); b.each('treeblossom', [[50, 60], [-96, -96]]);
+    b.each('shrub', [[-98, -26], [-14, -92]]); b.group(20, 70, ['walker', 'walker']); b.group(22, 0, ['walker', 'pup']); b.group(-40, -6, ['walker', 'walker', 'kid']); 
+    b.each('planter', [[-88, -8], [-62, -8], [-26, -8]]); b.each('motorbike', [[-12, 40], [-12, 46]], 0); b.flock(48, 10, 4);
+    b.each('lamp', [[-100, 50], [-60, 50], [-18, 50]]); b.each('bin', [[-90, 50], [36, 16]]); b.each('crate', [[-98, -60], [-97, -52]]);
     b.rect(-60, 98, 88, 8, c.garden); for (const x of [-90, -60, -30]) b.put('hedge', x, 98, 0);
   },
 };
@@ -404,21 +339,25 @@ const ZONES = {
 // Sidewalk furniture: busy streets carry meters and newsboxes, quiet ones trees.
 const KERB_BUSY = { park: 0, funfair: 0, suburb: 0, school: 0, works: 0, hospital: 0.4, stadium: 0.5, civic: 0.7, retail: 0.7, shopping: 1, downtown: 1 };
 
-function kerbs(b, zone) {
-  const busy = b.rng() < KERB_BUSY[zone];
+function kerbs(P, q) {
+  const busy = P.rng() < KERB_BUSY[q.zone];
   for (let side = 0; side < 4; side++) {
-    const put = (name, a, f) => b.kerb(name, side, a, f), m = side % 2 ? 1 : -1;
-    put(b.pick(['hydrant2', 'bin', 'postbox', 'streetsign']), m * 94);
+    const dir = [N, E, S, W][side], sx = Math.sin(dir), cz = Math.cos(dir), m = side % 2 ? 1 : -1;
+    const put = (name, a, f) => {                // a along the kerb, its back to the street
+      const w = CITY_TRUNK[name] ? 3.4 : CITY_HALF_WIDTH[name] || CITY_SIZES[name][0], off = CITY_BLOCK / 2 - 0.3 - w;
+      P.place(name, q.x + sx * off + cz * a, q.z + cz * off - sx * a, dir + (f || 0));
+    };
+    put(P.pick(['hydrant2', 'bin', 'postbox', 'streetsign']), m * 94);
     put('lamp', m * -46);
     if (busy) {
-      put(b.pick(TREES), m * -72); put(b.pick(['planter', 'planter', 'pup']), m * 30);
-      if (side % 2) { put('meter', m * 60); put('meter', m * 67); put('bicycle', m * -16, 0); } else put(b.pick(['newsbox', 'bin']), 0);
+      put(P.pick(TREES), m * -72); put(P.pick(['planter', 'planter', 'pup']), m * 30);
+      if (side % 2) { put('meter', m * 60); put('meter', m * 67); put('bicycle', m * -16, 0); } else put(P.pick(['newsbox', 'bin']), 0);
     } else {
-      put(b.pick(TREES), m * 68); if (b.rng() < 0.6) put(b.pick(TREES), m * -18);
-      put(b.pick(['planter', 'scooter', 'walker', 'bin']), m * 28); if (b.rng() < 0.5) put('planter', m * -80);
+      put(P.pick(TREES), m * 68); if (P.rng() < 0.6) put(P.pick(TREES), m * -18);
+      put(P.pick(['planter', 'scooter', 'walker', 'bin']), m * 28); if (P.rng() < 0.5) put('planter', m * -80);
     }
     const s = [[-1, -1], [1, -1], [1, 1], [-1, 1]][side];
-    b.corner('trafficlight', s[0], s[1]);
+    P.place('trafficlight', q.x + s[0] * 113.2, q.z + s[1] * 113.2, Math.atan2(s[0], s[1]));
   }
 }
 
@@ -460,36 +399,8 @@ function arrangeZones(rng) {
 // ---- The plan ------------------------------------------------------------------
 function planCity(rng) {
   rng = rng || Math.random;
-  const items = [], loops = [], movers = [], ground = [], cells = new Map(), lanes = new Map();
-  const pickOf = l => l[rng() * l.length | 0];
-  const CELL = 60, key = (x, z) => Math.floor(x / CELL) * 1000 + Math.floor(z / CELL);
-  const near = (map, x, z, reach, test) => {
-    for (let i = Math.floor((x - reach) / CELL); i <= Math.floor((x + reach) / CELL); i++)
-      for (let j = Math.floor((z - reach) / CELL); j <= Math.floor((z + reach) / CELL); j++) {
-        const l = map.get(i * 1000 + j);
-        if (l) for (const q of l) if (test(q)) return true;
-      }
-    return false;
-  };
-  const file = (map, x, z, v) => { const k = key(x, z); if (!map.has(k)) map.set(k, []); map.get(k).push(v); };
-
-  /** Put an item down if its spot is free. */
-  function place(name, x, z, rot, extra) {
-    const f = cityFootprint(name, x, z, rot), r = CITY_SIZES[name][0];
-    if (near(cells, x, z, r + 57, q => footprintDistance(f, q) < f.w + q.w + 0.5)) return false;
-    const trunk = CITY_TRUNK[name], half = trunk ? 0 : f.half, w = trunk || f.w;
-    const strip = { x, z, dx: f.dx, dz: f.dz, half, w };
-    if (near(lanes, x, z, r + 8, q => footprintDistance(strip, q) < w + q.w)) return false;
-    file(cells, x, z, f);
-    items.push(Object.assign({ name, x, z, rot }, extra));
-    return true;
-  }
-  function addLoop(pts, radius, w) {
-    const i = loops.push({ pts, radius }) - 1;
-    for (const [x, z] of sampleLoop(loops[i], 5)) file(lanes, x, z, { x, z, dx: 1, dz: 0, half: 0, w });
-    return i;
-  }
-  const square = (x, z, h) => [[x - h, z - h], [x + h, z - h], [x + h, z + h], [x - h, z + h]];   // clockwise from above
+  const P = makePlan(rng, { world: CITY_WORLD, sizes: CITY_SIZES, halfWidth: CITY_HALF_WIDTH, trunk: CITY_TRUNK, vehicles: CITY_VEHICLES });
+  const { movers, addLoop } = P, pickOf = P.pick;
 
   const { list, home } = arrangeZones(rng);
   const mid = i => -CITY_WORLD + CITY_ROAD + CITY_BLOCK / 2 + i * CITY_STEP;
@@ -497,61 +408,21 @@ function planCity(rng) {
 
   // Traffic first, so that nothing is put in its way
   for (const q of zones) {
-    q.lane = addLoop(square(q.x, q.z, CITY_LANE), 15, 5.6);
-    q.walk = [addLoop(square(q.x, q.z, CITY_WALK_IN), 13, 2.6), addLoop(square(q.x, q.z, CITY_WALK_OUT), 15, 2.6)];
+    q.lane = addLoop(squarePts(q.x, q.z, CITY_LANE), 15, 5.6);
+    q.walk = [addLoop(squarePts(q.x, q.z, CITY_WALK_IN), 13, 2.6), addLoop(squarePts(q.x, q.z, CITY_WALK_OUT), 15, 2.6)];
   }
-  const edge = addLoop(square(0, 0, CITY_EDGE_LANE).reverse(), 17, 5.6);
+  const edge = addLoop(squarePts(0, 0, CITY_EDGE_LANE).reverse(), 17, 5.6);
 
   // The ground under everything
-  paintTown(ground, zones, rng);
+  paintTown(P.ground, zones, rng);
 
   const seen = {};
   for (const q of zones) {
     const k = seen[q.zone] = (seen[q.zone] || 0) + 1;
     const turn = q.zone === 'suburb' || q.zone === 'shopping' ? (rng() * 4 | 0) : q.zone === 'park' ? 0 : pickOf([0, 0, 1, 3]);
-    const flip = rng() < 0.5 ? -1 : 1, ry = turn * Math.PI / 2, c = Math.round(Math.cos(ry)), s = Math.round(Math.sin(ry));
-    const at = (x, z) => { x *= flip; return [q.x + x * c + z * s, q.z - x * s + z * c]; };
-    const o = { ry };
-    const b = {
-      rng, pick: pickOf, jit: a => (rng() - 0.5) * 2 * a,
-      shuffle(l) { for (let i = l.length - 1; i > 0; i--) { const j = rng() * (i + 1) | 0; [l[i], l[j]] = [l[j], l[i]]; } return l; },
-      put(name, x, z, f, extra) {
-        const r = CITY_HALF_WIDTH[name] || CITY_SIZES[name][0];
-        if (Math.max(Math.abs(x), Math.abs(z)) + r > CITY_INNER + 0.6) return false;
-        const [wx, wz] = at(x, z);
-        f = f || 0;
-        return place(name, wx, wz, (flip < 0 ? (CITY_VEHICLES.has(name) ? Math.PI - f : -f) : f) + ry, extra);
-      },
-      stack(x, z, f, floors) {
-        const id = 'tower' + items.length, [wx, wz] = at(x, z), rot = (flip < 0 ? -f : f) + ry, v = rng() * 8 | 0;
-        if (!place('towerlobby', wx, wz, rot, { y: 0, stackId: id, v, t: v })) return;
-        for (let i = 1; i < floors; i++) items.push({ name: i === floors - 1 ? 'towertop' : 'towerfloor', x: wx, z: wz, rot, y: i * 14, stackId: id, v, t: v });
-      },
-      kerb(name, side, a, f) {
-        const w = CITY_TRUNK[name] ? 3.4 : CITY_HALF_WIDTH[name] || CITY_SIZES[name][0], off = CITY_BLOCK / 2 - 0.3 - w;
-        const dir = [Math.PI, Math.PI / 2, 0, -Math.PI / 2][side], sx = Math.sin(dir), cz = Math.cos(dir);
-        place(name, q.x + sx * off + cz * a, q.z + cz * off - sx * a, dir + (f || 0));
-      },
-      corner(name, sx, sz) { place(name, q.x + sx * 113.2, q.z + sz * 113.2, Math.atan2(sx, sz)); },
-      /** People strolling round a circle inside the block. */
-      ringWalk(x, z, r, n) {
-        const [wx, wz] = at(x, z), i = addLoop(square(wx, wz, r), r, 2.6), len = 2 * Math.PI * r;
-        for (let j = 0; j < n; j++) movers.push({ name: j % 4 === 3 ? 'kid' : 'walker', loop: i, s: (j + rng() * 0.6) * len / n, speed: 7, walk: true });
-      },
-      rect(x, z, w, d, col) { const [a, e] = at(x, z); ground.push(p => p.rect(a, e, w, d, col, o)); },
-      round(x, z, w, d, r, col) { const [a, e] = at(x, z); ground.push(p => p.round(a, e, w, d, r, col, o)); },
-      disc(x, z, r, col) { const [a, e] = at(x, z); ground.push(p => p.disc(a, e, r, col)); },
-      ring(x, z, r0, r1, col) { const [a, e] = at(x, z); ground.push(p => p.ring(a, e, r0, r1, col)); },
-      line(pts, w, col) { const l = pts.map(t => at(t[0], t[1])); ground.push(p => p.line(l, w, col)); },
-      /** Half circle opening towards f. */
-      ringArc(x, z, r, w, f, col) {
-        const l = [];
-        for (let i = 0; i <= 14; i++) { const t = f - Math.PI / 2 + i / 14 * Math.PI; l.push(at(x + Math.sin(t) * r, z + Math.cos(t) * r)); }
-        ground.push(p => p.line(l, w, col));
-      },
-    };
-    ZONES[q.zone](b, k - 1);
-    kerbs(b, q.zone);
+    const flip = rng() < 0.5 ? -1 : 1;
+    ZONES[q.zone](P.zone(q.zone, q.x, q.z, { ry: turn * Math.PI / 2, flip, half: CITY_INNER + 0.6 }), k - 1);
+    kerbs(P, q);
     q.turn = turn; q.flip = flip;
 
     // Cars round the block, people both ways on its sidewalk
@@ -575,20 +446,14 @@ function planCity(rng) {
   const far = q => Math.hypot(q[0] - playerSpawn[0], q[1] - playerSpawn[1]);
   corners.sort((p, q) => (far(q) > 230) - (far(p) > 230) || p[2] - q[2]);
   const botSpawns = corners.slice(0, 7).map(q => [q[0], q[1]]);
-  const topUp = (enough, inside) => {
-    let n = items.filter(o => !o.y && CITY_SIZES[o.name][0] <= 8 && inside(o.x, o.z)).length;
-    for (const a of [84, -84, 22, -22, 54, -54, 36, -36, 100, -100, 8, -8]) for (const q of zones) for (let side = 0; side < 4; side++) {
-      if (n >= enough) return;
-      const t = side * Math.PI / 2, s = Math.round(Math.sin(t)), c = Math.round(Math.cos(t)), off = CITY_BLOCK / 2 - 3.2;
-      const x = q.x + s * off + c * a, z = q.z + c * off - s * a;
-      if (inside(x, z) && place(pickOf(['planter', 'planter', 'newsbox', 'bin']), x, z, t)) n++;
-    }
-  };
-  for (const [x, z] of botSpawns) topUp(26, (a, b) => Math.hypot(a - x, b - z) < 122);
-  for (let i = 0; i < 64; i++) {
-    const s = CITY_WORLD / 4, x = -CITY_WORLD + (i % 8) * s, z = -CITY_WORLD + (i / 8 | 0) * s;
-    topUp(9, (a, b) => a > x && a < x + s && b > z && b < z + s);
+  const spots = [];
+  for (const a of [84, -84, 22, -22, 54, -54, 36, -36, 100, -100, 8, -8]) for (const q of zones) for (let side = 0; side < 4; side++) {
+    const t = side * Math.PI / 2, s = Math.round(Math.sin(t)), c = Math.round(Math.cos(t)), off = CITY_BLOCK / 2 - 3.2;
+    spots.push([q.x + s * off + c * a, q.z + c * off - s * a, t]);
   }
+  const small = ['planter', 'planter', 'newsbox', 'bin'];
+  P.fairStarts(botSpawns, small, { spots });
+  P.fillCells(small, { spots });
 
   const edgeLen = CITY_EDGE_LANE * 8 - 34 * (4 - Math.PI);
   for (let i = 0; i < 14; i++) movers.push({ name: i % 3 === 0 ? 'citybus' : i % 3 === 1 ? pickOf(i < 9 ? ['van', 'icecreamvan', 'van'] : ['van']) : pickOf(CARS), loop: edge, s: (i + rng() * 0.5) * edgeLen / 14, speed: 32 });
@@ -598,10 +463,7 @@ function planCity(rng) {
   for (let i = 0; i < engines && i < vans.length; i++) vans[(pick + i * (vans.length >> 1)) % vans.length].name = 'firetruck';
 
   // The player starts in the park, rivals on the street corners furthest away
-  return {
-    world: CITY_WORLD, playerSpawn, botSpawns,
-    zones, items, movers, loops, paint(p) { for (const f of ground) f(p); },
-  };
+  return P.finish({ playerSpawn, botSpawns, zones });
 }
 
 /** Shore, streets and sidewalks. */
@@ -647,7 +509,7 @@ function paintTown(ground, zones, rng) {
   }
 }
 
-if (typeof module !== 'undefined' && module.exports) {
-  Object.assign(globalThis, require('../traffic.js'));      // makeLoop, loopPose
-  module.exports = { planCity, CITY_SIZES, CITY_HALF_WIDTH, CITY_TRUNK, CITY_WORLD, cityFootprint, footprintDistance, sampleLoop };
-}
+return { planCity, CITY_SIZES, CITY_HALF_WIDTH, CITY_TRUNK, CITY_VEHICLES, CITY_COLORS, CITY_PAD };
+})();
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { planCity, CITY_SIZES, CITY_HALF_WIDTH, CITY_TRUNK, CITY_VEHICLES };
