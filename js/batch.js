@@ -18,7 +18,7 @@ const SHADOW_SPECK = 1.8;
 // what a shape leaves out is never more than about five dots wide.
 const SHAPES = {
   perf: { solid: ['flat', 'flat1', 'flat2', 'flat3'], under: [75, 42, 24] },
-  high: { solid: ['full', 'lite', 'tiny'], shadow: ['shadow', 'shadow', 'tinyShadow'], under: [8, 5] },
+  high: { solid: ['full', 'lite', 'tiny'], shadow: ['shadow', 'shadow', 'tinyShadow'], under: [12, 6] },
 };
 const NEW_SHAPES = 2;              // most shapes made in one frame, so that nothing stalls
 const CLEAR_HEIGHT = 14;           // only taller things can hide the hole
