@@ -12,48 +12,84 @@
   </style>
 </head>
 <body>
-  <div id="frame">
-    <div id="tags"></div>
-    <div id="levelUp" class="hidden"></div>
-    <div id="hud" class="hidden">
-      <div id="timer">2:00</div>
-      <div id="sizeInfo">Size 12</div>
-      <div id="progressInfo"></div>
-      <div id="hint"></div>
+  <!-- Same elements as index.html -->
+<div id="frame">
+<div id="tags"></div>
+<div id="popups"></div>
+<div id="threat"><i></i></div>
+<div id="hud" class="hidden">
+  <div id="timer">2:30</div>
+  <div id="progressWrap"><div id="progressFill"></div><div id="sizeInfo">Size 1</div><span id="progressPct">Next size</span></div>
+</div>
+<div id="notice" class="hidden"></div>
+<div id="levelUp" class="hidden"></div>
+<div id="board" class="hidden"><div id="rows"></div></div>
+<button id="pauseBtn" class="hidden" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4.4" height="14" rx="1.6"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.6"/></svg></button>
+<div id="joy" class="hidden"><div id="joyKnob"></div></div>
+
+<div id="overlay" class="menu hidden">
+  <div id="versionTag"></div>
+  <div id="storePage" class="page hidden">
+    <h1>Store</h1>
+    <div class="gold" id="goldStore">🪙 0</div>
+    <div id="holePreview" class="hole-preview" aria-live="polite">
+      <canvas id="holePreviewCanvas" width="280" height="280" aria-hidden="true"></canvas>
+      <div id="holePreviewLabel" class="hole-preview-label">Your hole</div>
     </div>
-    <div id="board" class="hidden"><h3>Leaderboard</h3><div id="rows"></div></div>
-    <button id="pauseBtn" class="hidden">⏸</button>
-    <div id="joy" class="hidden"><div id="joyKnob"></div></div>
-    <div id="overlay" class="menu hidden">
-      <div id="versionTag"></div>
-      <div id="storePage" class="page hidden"></div>
-      <div id="playPage" class="page">
-        <h1 id="logo">VoidRush</h1>
-        <h2 id="matchResult" class="hidden"></h2>
-        <div id="levelInfo"></div>
-        <div class="gold" id="goldPlay"></div>
-        <p id="playText"></p>
-        <div id="finalBoard" class="hidden"></div>
-        <button id="startBtn">Play</button>
-      </div>
-      <div id="settingsPage" class="page hidden">
-        <input type="checkbox" id="shadowsChk" />
-        <select id="controlsSel"><option value="touch">touch</option></select>
-        <button id="fsBtn"></button>
-        <input type="checkbox" id="debugChk" />
-        <div id="debugSection" class="hidden"><div id="levelSelect"></div>
-          <button id="unlockAllBtn"></button></div>
-        <button id="resetBtn"></button>
-        <div id="versionSetting"></div>
-      </div>
-      <nav id="tabbar">
-        <button id="tabStore"></button>
-        <button id="tabPlay" class="active"></button>
-        <button id="tabSettings"></button>
-      </nav>
-    </div>
-    <div id="pauseMenu" class="menu hidden"></div>
+    <button id="checkinBtn">Daily check-in · +10 🪙</button>
+    <h3 class="storeHead">Hole colors</h3>
+    <div id="colorGrid" class="grid"></div>
+    <h3 class="storeHead">Hole designs</h3>
+    <div id="designGrid" class="grid"></div>
   </div>
+
+  <div id="playPage" class="page">
+    <button id="hubBtn" class="hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Arcade Hub</button>
+    <h1 id="logo"><span class="lv">Void</span><span class="lr">Rush</span></h1>
+    <h2 id="matchResult" class="hidden"></h2>
+    <div id="levelInfo"></div>
+    <div class="gold" id="goldPlay">🪙 0</div>
+    <p id="playText"><b>Drag</b> to steer. Swallow anything that fits and you grow. Much bigger holes can swallow you. <b>Biggest hole when time runs out wins.</b></p>
+    <div id="resultStats" class="hidden"></div>
+    <div id="finalBoard" class="hidden"></div>
+    <button id="startBtn">Play</button>
+  </div>
+
+  <div id="settingsPage" class="page hidden">
+    <h1>Settings</h1>
+    <label class="setting"><input type="checkbox" id="shadowsChk" />
+      Shadows</label>
+    <label class="setting"><input type="checkbox" id="fpsChk" />
+      Show FPS (frames per second)</label>
+    <label class="setting">Controls: <select id="controlsSel"><option value="touch">Touchscreen (joystick)</option><option value="keyboard">Keyboard &amp; mouse</option></select></label>
+    <label class="setting">Graphics: <select id="gfxSel"><option value="auto">Auto (recommended)</option><option value="high">High quality</option><option value="perf">Performance</option></select></label>
+    <button id="fsBtn" class="secondary">Toggle full screen</button>
+    <label class="setting"><input type="checkbox" id="debugChk" /> 🐞 Debug mode</label>
+    <div id="debugSection" class="hidden">
+      <h3 class="storeHead">🐞 Debug</h3>
+      <div id="levelSelect"></div>
+      <button id="unlockAllBtn" class="secondary">Unlock all cosmetics</button>
+    </div>
+    <button id="resetBtn" class="secondary danger">Reset all progress</button>
+    <div id="versionSetting" class="versionLine"></div>
+  </div>
+
+  <nav id="tabbar">
+    <button id="tabStore">Store</button>
+    <button id="tabPlay" class="active">Play</button>
+    <button id="tabSettings">Settings</button>
+  </nav>
+</div>
+
+<div id="pauseMenu" class="menu hidden">
+  <h1>Paused</h1>
+  <p>Take a breather. The other holes are frozen too.</p>
+  <button id="resumeBtn">Resume</button>
+  <button id="restartBtn" class="secondary">Restart match</button>
+  <button id="exitBtn" class="secondary danger">Exit to main menu</button>
+  <button id="hubPauseBtn" class="secondary hidden">Back to Arcade Hub</button>
+</div>
+</div>
   <div id="log">PERF boot…</div>
 
   <link rel="stylesheet" href="../../css/style.css" />
@@ -62,12 +98,20 @@
   <script src="../../js/core.js"></script>
   <script src="../../js/config.js"></script>
   <script src="../../js/models.js"></script>
+  <script src="../../js/paint.js"></script>
   <script src="../../js/engine.js"></script>
   <script src="../../js/props.js"></script>
+  <script src="../../js/kit.js"></script>
+  <script src="../../js/batch.js"></script>
+  <script src="../../js/items/city-street.js"></script>
+  <script src="../../js/items/city-homes.js"></script>
+  <script src="../../js/items/city-big.js"></script>
   <script src="../../js/spatial.js"></script>
   <script src="../../js/save.js"></script>
   <script src="../../js/cosmetics.js"></script>
   <script src="../../js/hole.js"></script>
+  <script src="../../js/traffic.js"></script>
+  <script src="../../js/levels/city-plan.js"></script>
   <script src="../../js/levels/city.js"></script>
   <script src="../../js/levels/island.js"></script>
   <script src="../../js/levels/winter.js"></script>
@@ -76,6 +120,7 @@
   <script src="../../js/input.js"></script>
   <script src="../../js/rules.js"></script>
   <script src="../../js/hud.js"></script>
+  <script src="../../js/hub.js"></script>
   <script src="../../js/main.js"></script>
   <script src="perf-suite.js"></script>
 </body>

@@ -3,8 +3,19 @@
 // Native Metal (Minecraft) ≠ WebGL in a browser tab — we still have zero excuse to
 // thrash the GPU with rebuilds, fog, shadows, or 2× resolution.
 
-const renderer = new THREE.WebGLRenderer({
-  antialias: false,
+/** The 3D renderer, or a stand-in that draws nothing where the browser has no
+ *  3D: the menus still work then, and main.js says why Play does not. */
+let has3d = true;
+function makeRenderer(opts) {
+  try { return new THREE.WebGLRenderer(opts); } catch (_) {
+    has3d = false;
+    const nothing = () => {};
+    return { domElement: document.createElement('canvas'), shadowMap: {},
+      setPixelRatio: nothing, setSize: nothing, render: nothing };
+  }
+}
+const renderer = makeRenderer({
+  antialias: GFX.antialias,
   powerPreference: 'high-performance',
   alpha: false,
   stencil: true,        // hole mouths cut the ground open (see holeLayer)
@@ -14,7 +25,7 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setPixelRatio(GFX.pixelRatio);
 renderer.outputEncoding = THREE.sRGBEncoding;
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = false;  // sun shadows are drawn flat (js/batch.js)
 renderer.sortObjects = false; // skip transparent sort — big win with many meshes
 if (renderer.debug) renderer.debug.checkShaderErrors = false;
 
@@ -62,25 +73,47 @@ function layoutFrame() {
 }
 layoutFrame();
 
-// One cheap light. MeshBasic materials ignore lights; Lambert still uses this.
-// Dual lights (hemi+sun) roughly double Lambert cost — keep a single hemi on tablet.
-const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x7a9a6a, 1.05);
+// Sky light plus a warm sun; together a white roof lands just under full white,
+// so colors keep their strength. Performance mode has the sky light only.
+const HEMI_SHARE = 0.72, SUN_STRENGTH = 0.48;
+const SUN_DIR = { x: -0.45, y: 0.7, z: 0.55 };     // towards the sun
+const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x7a9a6a, HEMI_SHARE);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff2d8, GFX.lowEnd ? 0 : 1.0);
-sun.castShadow = false;
-if (!GFX.lowEnd) {
-  scene.add(sun);
-  scene.add(sun.target);
+const sun = new THREE.DirectionalLight(0xfff2d8, SUN_STRENGTH);
+sun.position.set(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z);   // only the direction counts
+if (!GFX.lowEnd) scene.add(sun);
+
+/** Item colors are written as they should look on screen. The lighting works in
+ *  linear light, so each material's color is converted, once, before first use.
+ *  Returns the material. */
+function linearMat(mat) {
+  if (Array.isArray(mat)) { mat.forEach(linearMat); return mat; }
+  if (mat && mat.color && !mat.userData.linear) {
+    mat.color.convertSRGBToLinear();
+    mat.userData.linear = true;        // clones carry this along
+  }
+  return mat;
+}
+
+function setLights(level) {
+  hemi.color.set(level.hemi[0]);
+  hemi.groundColor.set(level.hemi[1]);
+  if (GFX.lowEnd) {
+    // No sun: let the sky light alone tell roofs from walls
+    hemi.groundColor.multiplyScalar(0.55);
+    hemi.intensity = 1.08;
+    scene.remove(sun);
+  } else {
+    hemi.intensity = HEMI_SHARE;
+    sun.color.set(level.sunColor);
+  }
 }
 
 function applyEnvironment(level) {
   scene.background = new THREE.Color(level.sky);
   // No fog on tablet — per-pixel fog is free lag
   scene.fog = null;   // fog rejected: late game must stay clear on every device
-  hemi.color.set(level.hemi[0]);
-  hemi.groundColor.set(level.hemi[1]);
-  hemi.intensity = level.hemi[2] * (GFX.lowEnd ? 1.15 : 1);
-  if (!GFX.lowEnd) sun.color.set(level.sunColor);
+  setLights(level);
 
   // Apply sky gradient class for CSS background gradient
   frameEl.classList.remove('sky-city', 'sky-island', 'sky-winter', 'sky-desert', 'sky-medieval');
@@ -90,8 +123,8 @@ function applyEnvironment(level) {
   if (typeof rebuildPaletteCache === 'function') rebuildPaletteCache();
 }
 
-function canvasTex(w, h, draw) {
-  const max = GFX.maxTexSize || 2048;
+function canvasTex(w, h, draw, limit) {
+  const max = limit || GFX.maxTexSize || 2048;
   const tw = Math.min(w, max), th = Math.min(h, max);
   const c = document.createElement('canvas');
   c.width = tw; c.height = th;
@@ -136,6 +169,7 @@ function createBlobShadowTexture() {
 // ---- Static ground (never rebuilt) ------------------------------------------
 let ground = null;
 let groundUnderlay = null;
+let groundPaint = null;       // painted shapes on top of a plain ground
 let skirt = null;
 
 function buildSkirt(level) {
@@ -145,11 +179,11 @@ function buildSkirt(level) {
     if (skirt.children[0]) skirt.children[0].material.dispose();
   }
   // Skip skirt on tablet — 4 extra full-width planes for little gain
-  if (GFX.lowEnd) { skirt = null; return; }
+  if (GFX.lowEnd || level.paintGround) { skirt = null; return; }
   const W = level.world, D = HOLE_DEPTH + 12;
-  const mat = drawAtStencil(new THREE.MeshBasicMaterial({
+  const mat = drawAtStencil(linearMat(new THREE.MeshBasicMaterial({
     color: level.skirtColor || 0x5a4a3a, side: THREE.DoubleSide, fog: false,
-  }), 0);
+  })), 0);
   skirt = new THREE.Group();
   for (const [x, z, ry] of [[0, -W, 0], [0, W, 0], [-W, 0, Math.PI / 2], [W, 0, Math.PI / 2]]) {
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(2 * W, D), mat);
@@ -175,39 +209,58 @@ function buildGround(level) {
     groundUnderlay = null;
   }
 
-  const gtex = level.createGroundTexture();
-  gtex.repeat.set(1, 1);
-  gtex.offset.set(0, 0);
-  gtex.wrapS = THREE.ClampToEdgeWrapping;
-  gtex.wrapT = THREE.ClampToEdgeWrapping;
-
-  const W = level.world;
-  // Underlay (huge soil-colored plane) handles the edge look — fog off for late-game clarity.
-  ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(2 * W, 2 * W, 1, 1),
-    drawAtStencil(new THREE.MeshBasicMaterial({ map: gtex, fog: false }), 0));
-  ground.rotation.x = -Math.PI / 2;
-  ground.matrixAutoUpdate = false;
-  ground.updateMatrix();
-  ground.frustumCulled = false;
-  scene.add(ground);
+  if (groundPaint) {
+    scene.remove(groundPaint);
+    groundPaint.material.dispose();
+    groundPaint.geometry.dispose();
+    groundPaint = null;
+  }
 
   // Huge plain underlay past the map edge — kills the "island in void" look
-  // when the camera is high. Same hue as skirt / soil, fogs into sky.
+  // when the camera is high. Same hue as skirt / soil.
   const underColor = level.skirtColor != null ? level.skirtColor
     : (level.soil && level.soil[1] ? parseInt(String(level.soil[1]).replace('#', ''), 16) : 0x3a4450);
-  const UW = Math.max(W * 6, 4000);
-  groundUnderlay = new THREE.Mesh(
-    new THREE.PlaneGeometry(UW, UW, 1, 1),
-    drawAtStencil(new THREE.MeshBasicMaterial({ color: underColor, fog: false }), 0));
-  groundUnderlay.rotation.x = -Math.PI / 2;
+  const UW = Math.max(level.world * 6, 4000);
+
+  let W = level.world, gtex;
+  if (level.paintGround) {
+    const paint = makePaint();
+    level.paintGround(paint);
+    if (GFX.antialias) {
+      // Crisp shapes on one plain sheet that also reaches past the map edge
+      ground = groundPlane(UW / 2, linearMat(new THREE.MeshBasicMaterial({ color: underColor, fog: false })));
+      scene.add(ground);
+      groundPaint = paintMesh(paint);      // must come straight after the sheet
+      scene.add(groundPaint);
+      return;
+    }
+    W += level.paintPad || 0;              // how far the shapes run past the edge
+    gtex = paintTexture(paint, W, underColor);
+  } else {
+    gtex = level.createGroundTexture();
+  }
+  gtex.wrapS = THREE.ClampToEdgeWrapping;
+  gtex.wrapT = THREE.ClampToEdgeWrapping;
+  gtex.anisotropy = GFX.anisotropy;
+  // Underlay (huge soil-colored plane) handles the edge look — fog off for late-game clarity.
+  ground = groundPlane(W, new THREE.MeshBasicMaterial({ map: gtex, fog: false }));
+  scene.add(ground);
+  groundUnderlay = groundPlane(UW / 2, linearMat(new THREE.MeshBasicMaterial({ color: underColor, fog: false })));
   groundUnderlay.position.y = -0.4;
-  groundUnderlay.matrixAutoUpdate = false;
   groundUnderlay.updateMatrix();
-  groundUnderlay.frustumCulled = false;
   scene.add(groundUnderlay);
 
   refreshGround(true);
+}
+
+/** A flat sheet from -half to half that leaves the hole mouths open. */
+function groundPlane(half, mat) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * half, 2 * half, 1, 1), drawAtStencil(mat, 0));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 // API no-op — hole mouths cut the opening with the stencil (hole.js)

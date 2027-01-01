@@ -17,7 +17,7 @@ const HOLE_COLORS = [
 // Design builders return a group sized for a radius-1 hole; syncHole() scales
 // it with the hole every frame, and render() spins it via its userData.spin.
 function decoPart(geo, color, x, y, z) {
-  const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+  const m = new THREE.Mesh(geo, linearMat(new THREE.MeshLambertMaterial({ color })));
   m.position.set(x, y, z);
   return m;
 }
@@ -115,6 +115,7 @@ function buildSkin(url, cx, cy, rf, processImage) {
     const material = new THREE.MeshBasicMaterial({
       map: texture,
       transparent: true,
+      depthWrite: false,   // its clear corners must not hide the shadows beneath
       side: THREE.DoubleSide
     });
 

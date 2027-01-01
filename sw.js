@@ -1,6 +1,6 @@
 // Service worker: caches the whole game so it loads instantly and works
 // offline once installed. Bump with GAME_VERSION in js/config.js (MAJOR.MINOR.PATCH).
-const CACHE = 'voidrush-2.44.004';
+const CACHE = 'voidrush-2.45.000';
 const ASSETS = [
   './',
   './index.html',
@@ -11,8 +11,16 @@ const ASSETS = [
   './js/core.js',
   './js/config.js',
   './js/models.js',
+  './js/paint.js',
   './js/engine.js',
   './js/props.js',
+  './js/kit.js',
+  './js/batch.js',
+  './js/items/city-street.js',
+  './js/items/city-homes.js',
+  './js/items/city-big.js',
+  './js/traffic.js',
+  './js/levels/city-plan.js',
   './js/spatial.js',
   './js/save.js',
   './js/cosmetics.js',
@@ -27,6 +35,7 @@ const ASSETS = [
   './js/input.js',
   './js/rules.js',
   './js/hud.js',
+  './js/hub.js',
   './js/main.js',
   './manifest.webmanifest',
   './icons/icon-180.png',
@@ -48,50 +57,6 @@ const ASSETS = [
   './art/icon-store.png',
   './art/icon-play.png',
   './art/icon-settings.png',
-  // KayKit City Builder Bits models
-  './art/models/citybits/citybits_texture.png',
-  './art/models/citybits/bench.gltf',
-  './art/models/citybits/bench.bin',
-  './art/models/citybits/building_A.gltf',
-  './art/models/citybits/building_A.bin',
-  './art/models/citybits/building_B.gltf',
-  './art/models/citybits/building_B.bin',
-  './art/models/citybits/building_C.gltf',
-  './art/models/citybits/building_C.bin',
-  './art/models/citybits/building_D.gltf',
-  './art/models/citybits/building_D.bin',
-  './art/models/citybits/building_E.gltf',
-  './art/models/citybits/building_E.bin',
-  './art/models/citybits/building_F.gltf',
-  './art/models/citybits/building_F.bin',
-  './art/models/citybits/building_G.gltf',
-  './art/models/citybits/building_G.bin',
-  './art/models/citybits/building_H.gltf',
-  './art/models/citybits/building_H.bin',
-  './art/models/citybits/bush.gltf',
-  './art/models/citybits/bush.bin',
-  './art/models/citybits/car_hatchback.gltf',
-  './art/models/citybits/car_hatchback.bin',
-  './art/models/citybits/car_police.gltf',
-  './art/models/citybits/car_police.bin',
-  './art/models/citybits/car_sedan.gltf',
-  './art/models/citybits/car_sedan.bin',
-  './art/models/citybits/car_stationwagon.gltf',
-  './art/models/citybits/car_stationwagon.bin',
-  './art/models/citybits/car_taxi.gltf',
-  './art/models/citybits/car_taxi.bin',
-  './art/models/citybits/dumpster.gltf',
-  './art/models/citybits/dumpster.bin',
-  './art/models/citybits/firehydrant.gltf',
-  './art/models/citybits/firehydrant.bin',
-  './art/models/citybits/streetlight.gltf',
-  './art/models/citybits/streetlight.bin',
-  './art/models/citybits/trash_A.gltf',
-  './art/models/citybits/trash_A.bin',
-  './art/models/citybits/trash_B.gltf',
-  './art/models/citybits/trash_B.bin',
-  './art/models/citybits/watertower.gltf',
-  './art/models/citybits/watertower.bin',
 ];
 
 // Cache each URL individually so one missing/optional asset cannot abort
@@ -135,7 +100,8 @@ function networkFirst(request) {
       caches.open(CACHE).then(c => c.put(request, copy));
     }
     return res;
-  }).catch(() => caches.match(request).then(hit => hit || Response.error()));
+  }).catch(() => caches.match(request, { ignoreSearch: request.mode === 'navigate' })
+    .then(hit => hit || Response.error()));   // offline, ./?from=hub is still ./
 }
 
 function cacheFirst(request) {

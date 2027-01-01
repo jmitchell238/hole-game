@@ -7,7 +7,7 @@
 //   patch — bugfixes, perf, polish
 // Keep CACHE in sw.js in sync: 'voidrush-' + GAME_VERSION
 // Old monochrome labels (v27…v32) map here as 2.MINOR.PATCH (this gen is major 2).
-const GAME_VERSION = '2.44.004';
+const GAME_VERSION = '2.45.000';
 const GAME_VERSION_LABEL = 'v' + GAME_VERSION;
 const GRAVITY = 110;              // fall acceleration into the hole
 const HOLE_DEPTH = 150;           // deepest pit; items below this are destroyed
@@ -69,14 +69,13 @@ const GFX = {
   pixelRatio: IS_LOW_END ? 1 : Math.min(2, _DPR),
   // Never downscale the framebuffer on phones/desktop — that was the pixelation.
   renderScale: IS_LOW_END ? 0.45 : 1,
-  antialias: !IS_TOUCH,
-  shadowMapSize: IS_LOW_END ? 256 : 1024,
-  softShadows: !IS_TOUCH,
+  // Edge smoothing: nearly free on computers and iPhones, costly on big tablets
+  antialias: !IS_LOW_END && (!IS_TOUCH || IS_IPHONE),
   groundCurve: IS_LOW_END ? 8 : 16,
-  maxTexSize: IS_LOW_END ? 512 : (IS_IPHONE ? 2048 : 4096),
+  maxTexSize: IS_LOW_END ? 512 : 4096,
   anisotropy: IS_LOW_END ? 1 : 4,
   propSeg: IS_LOW_END ? 4 : 8,
-  useGltf: !IS_TOUCH && !IS_IPHONE, // desktop can use GLTF; phones/tablets procedural
+  useGltf: false,       // every device draws the same items, built in code
   mergeProps: true,
   // Stream when map is dense so zoomed-out late game isn't "draw everything"
   streamProps: IS_TOUCH,

@@ -17,19 +17,12 @@
     init_city_ms: 8000,
     init_island_ms: 12000,
     update_ms_p95: 12,
-    render_ms_p95_r12: 25,
-    render_ms_p95_r60: 28,
-    render_ms_p95_r130: 32,
-    render_ms_p95_r250: 36,
-    streamed_props_r12_max: 1200,
-    streamed_props_r60_max: 2000,
-    streamed_props_r130_max: 2500,
-    streamed_props_r250_max: 2500,
-    scene_meshes_r12_max: 3500,
-    scene_meshes_r60_max: 4500,
-    scene_meshes_r130_max: 5500,
-    scene_meshes_r250_max: 5500,
-    streamed_frac_late_max: 1.0,
+    draw_calls_city: 380,
+    triangles_city: 350000,
+    draw_calls_island: 2300,
+    triangles_island: 170000,
+    streamed_props_city: 0,
+    streamed_props_island: 1400,
   };
 
   let fails = 0;
@@ -62,19 +55,14 @@
     return samples;
   }
 
-  function snapCamera() {
-    if (!player) return;
-    const height = 22.5 + player.r * 7.3, depth = 18.5 + player.r * 6.2;
-    camPos.set(player.x, height, player.z + depth);
-    camera.position.copy(camPos);
-    camera.lookAt(player.x, 0, player.z);
-    if (typeof streamProps === 'function') streamProps(true);
-  }
-
+  /** Put the player at size r with the camera where the game would have it. */
   function syncPlayer(r) {
-    player.r = r;
-    if (typeof syncHole === 'function') syncHole(player);
-    snapCamera();
+    player.r = player.trueR = r;
+    syncHole(player);
+    cameraPose(camPos);
+    camera.position.copy(camPos);
+    lookAtHole();
+    streamProps(true);
   }
 
   function unitSpatial() {
@@ -87,7 +75,7 @@
   function runLevelBench(levelId) {
     log('PERF section=level level=' + levelId);
     SAVE.debug = true;
-    SAVE.shadows = false;
+    SAVE.sunShadows = true;               // the dearest setting, and the default
     // Avoid TDZ on hud.js's selectedLevelId — call init with the level object directly
     const level = LEVELS[levelId];
     if (!level) throw new Error('missing level ' + levelId);
@@ -109,30 +97,28 @@
     last = performance.now();
     timeLeft = 999;
 
-    const radii = [12, 60, 130, 250];
-    const streamedAt = {};
-
-    for (const r of radii) {
+    // Match sizes: the start, the middle, the usual end and a very good end
+    for (const r of [8, 28, 48, 73]) {
+      const tag = '_r' + r + '_' + levelId;
       syncPlayer(r);
       for (let i = 0; i < 5; i++) { update(0.016); render(1 / 60); }
 
       const upd = measure(() => update(0.016), 40);
-      const ren = measure(() => render(1 / 60), 40);
+      let calls = 0, triangles = 0;
+      const ren = measure(() => {
+        render(1 / 60);
+        calls = Math.max(calls, renderer.info.render.calls);
+        triangles = Math.max(triangles, renderer.info.render.triangles);
+      }, 40);
 
-      const streamed = typeof countStreamedProps === 'function' ? countStreamedProps() : objects.length;
-      const meshes = typeof countSceneMeshes === 'function' ? countSceneMeshes() : -1;
-      streamedAt[r] = streamed;
-
-      metric('update_ms_p95_r' + r + '_' + levelId, percentile(upd, 0.95), BUDGETS.update_ms_p95, 'max');
-      metric('render_ms_p95_r' + r + '_' + levelId, percentile(ren, 0.95), BUDGETS['render_ms_p95_r' + r], 'max');
-      metric('streamed_props_r' + r + '_' + levelId, streamed, BUDGETS['streamed_props_r' + r + '_max'], 'max');
-      metric('scene_meshes_r' + r + '_' + levelId, meshes, BUDGETS['scene_meshes_r' + r + '_max'], 'max');
-      metric('view_radius_r' + r + '_' + levelId, typeof viewRadius === 'function' ? viewRadius() : -1, null);
-    }
-
-    if (objects.length > 0 && streamedAt[250] != null) {
-      metric('streamed_frac_late_' + levelId, streamedAt[250] / objects.length,
-        BUDGETS.streamed_frac_late_max, 'max');
+      metric('draw_calls' + tag, calls, BUDGETS['draw_calls_' + levelId], 'max');
+      metric('triangles' + tag, triangles, BUDGETS['triangles_' + levelId], 'max');
+      metric('update_ms_p95' + tag, percentile(upd, 0.95), BUDGETS.update_ms_p95, 'max');
+      // Headless Chrome draws without a graphics card, so this one is not judged
+      metric('render_ms_p95' + tag, percentile(ren, 0.95), null);
+      metric('batched_in_view' + tag, _batchDrawn, null);
+      metric('streamed_props' + tag, countStreamedProps(), BUDGETS['streamed_props_' + levelId], 'max');
+      metric('scene_meshes' + tag, countSceneMeshes(), null);
     }
 
     running = false;

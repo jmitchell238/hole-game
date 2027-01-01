@@ -27,8 +27,6 @@ const STATS = {
   towerSlice:  { r: 15,  h: 16 },
   towerSliceRoof:{ r: 15, h: 16 },
 };
-// Only the big stuff casts shadows (keeps the framerate healthy).
-const SHADOW_CASTERS = new Set(['tree','car','bus','shop','house','apartment','tower','fountain','aptSlice','aptSliceRoof','towerSlice','towerSliceRoof']);
 const CAR_COLORS = [0x4f8ae8,0xe85555,0xf0c548,0x9b5ad6,0x48c9a9,0xf2f4f6,0x3d4854];
 const SHIRT_COLORS = [0xe85555,0x4f8ae8,0x4fc46a,0xf0a848,0x9b5ad6,0xf2f4f6];
 const DOG_COLORS = [0x8a6642,0xf2f4f6,0x3a3a3a,0xc9a578];
@@ -36,10 +34,9 @@ const HOUSE_COLORS = ['#f2ead6','#ece4d0','#f0e8d8','#e8dcc8','#f2e8d0','#e8dcc0
 const ROOF_COLORS = [0xc23a24, 0xd6721f, 0x3568b8, 0x3f9433, 0x7a2f9e];
 
 // Levels call this to add their own themed props before/inside populate().
-function registerProp(name, stats, builder, castsShadow) {
+function registerProp(name, stats, builder) {
   STATS[name] = stats;
   BUILDERS[name] = builder;
-  if (castsShadow) SHADOW_CASTERS.add(name);
 }
 
 // ---- Building wall textures -----------------------------------------------------
@@ -359,6 +356,7 @@ function optimizeProp(root, propName, propStats, baseY) {
   const meshes = [];
   root.traverse(o => { if (o.isMesh && o.geometry) meshes.push(o); });
   if (meshes.length === 0) return root;
+  for (const mesh of meshes) linearMat(mesh.material);
 
   // Single mesh already — just freeze
   if (meshes.length === 1 || !(typeof GFX === 'undefined' || GFX.mergeProps)) {
@@ -385,14 +383,13 @@ function optimizeProp(root, propName, propStats, baseY) {
     geo.applyMatrix4(baked);
 
     if (Array.isArray(mesh.material)) {
-      multi.push({ geo, mat: mesh.material, cast: mesh.castShadow });
+      multi.push({ geo, mat: mesh.material });
       continue;
     }
     const id = mesh.material.uuid;
-    if (!byMat.has(id)) byMat.set(id, { mat: mesh.material, geos: [], cast: false });
+    if (!byMat.has(id)) byMat.set(id, { mat: mesh.material, geos: [] });
     const entry = byMat.get(id);
     entry.geos.push(geo);
-    entry.cast = entry.cast || mesh.castShadow;
   }
 
   const out = new THREE.Group();
@@ -420,16 +417,14 @@ function optimizeProp(root, propName, propStats, baseY) {
     }
 
     const m = new THREE.Mesh(merged, mat);
-    m.castShadow = entry.cast;
     m.frustumCulled = true;
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     out.add(m);
   });
   for (let i = 0; i < multi.length; i++) {
-    const { geo, mat, cast } = multi[i];
+    const { geo, mat } = multi[i];
     const m = new THREE.Mesh(geo, mat);
-    m.castShadow = cast;
     m.frustumCulled = true;
     m.matrixAutoUpdate = false;
     m.updateMatrix();
@@ -851,8 +846,31 @@ const BUILDERS = {
   },
 };
 
+// Spawn one kit item (js/kit.js). opts: { y, stackId, variant, tint }.
+function addKitItem(item, x, z, rotY, opts) {
+  const o = opts || {};
+  // Performance mode thins loose clutter a little; the food stays
+  if (GFX.lowEnd && item.clutter && Math.random() > CLUTTER_KEEP_LITE) return null;
+  const variant = o.variant !== undefined ? o.variant % item.variants.length
+    : (currentRandSource() * item.variants.length) | 0;
+  const tint = o.tint !== undefined ? o.tint : item.tints ? pick(item.tints) : undefined;
+  const baseY = o.y || 0, mesh = kitMesh(item, variant);
+  mesh.position.set(x, baseY, z);
+  mesh.rotation.order = 'XZY';           // yaw first, then lean, as for props
+  mesh.rotation.y = rotY !== undefined ? rotY : rand(0, Math.PI * 2);
+  mesh.updateMatrix();
+  mesh.matrixAutoUpdate = false;
+  const ob = { mesh, x, z, r: item.stats.r, h: item.stats.h, vy: 0,
+    falling: false, hole: null, dead: false, name: item.name, baseY, stackId: o.stackId || null };
+  objects.push(ob);
+  batchAdd(ob, item, variant, tint);
+  return ob;
+}
+
 // Spawn one prop into the world (levels call this from populate()).
+// Kit items return the object, so a level can make it move.
 function addProp(name, x, z, rotY, opts) {
+  if (KIT[name]) return addKitItem(KIT[name], x, z, rotY, opts);
   const s = STATS[name];
   if (!s || !BUILDERS[name]) {
     console.warn('[props] unknown prop', name);
@@ -864,9 +882,6 @@ function addProp(name, x, z, rotY, opts) {
   let mesh = BUILDERS[name]();
   const baseY = (opts && opts.y) || 0;
   const rot = rotY !== undefined ? rotY : rand(0, Math.PI * 2);
-  // Never set up shadows on low-end
-  if (!GFX.lowEnd && SAVE.shadows && SHADOW_CASTERS.has(name))
-    mesh.traverse(m => { if (m.isMesh) m.castShadow = true; });
 
   if (GFX.mergeProps) mesh = optimizeProp(mesh, name, STATS[name], baseY);
   else {

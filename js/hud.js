@@ -9,70 +9,189 @@ const fmt = t => Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 
 let lastLevel = 1;
 
+/** One line per hole, biggest first. Rows below third place are marked so that
+ *  small screens can leave them out, but never the player's own. */
 function boardHtml(list) {
-  return rankHoles(list).map((h,i) =>
-    `<div class="row ${h.isPlayer?'me':''}"><span>
-       <span class="rank">${i+1}</span>${h.name}</span>
-     <span>Lv${sizeLevel(h.trueR)} · ${Math.round(tierSize(h))}</span></div>`).join('');
+  return rankHoles(list).map((h, i) =>
+    `<div class="row${h.isPlayer ? ' me' : i > 2 ? ' extra' : ''}">` +
+    `<span class="rank">${i + 1}</span>` +
+    `<i class="dot" style="background:${h.tag.style.color}"></i>` +
+    `<span class="name">${h.name}</span>` +
+    `<b>${sizeLevel(h.trueR)}</b></div>`).join('');
 }
 
 // Cache DOM nodes — getElementById every frame is silly on a 2015 iPad
 const _hud = {
   timer: document.getElementById('timer'),
   sizeInfo: document.getElementById('sizeInfo'),
-  progressWrap: document.getElementById('progressWrap'),
   progressFill: document.getElementById('progressFill'),
   progressPct: document.getElementById('progressPct'),
   rows: document.getElementById('rows'),
   levelUp: document.getElementById('levelUp'),
+  notice: document.getElementById('notice'),
+  threat: document.getElementById('threat'),
 };
+// What is on screen now, so that text and classes are written only on change
 let _hudLastMs = 0;
-let _hudLastBoard = '';
-let _hudLastPct = -1;
+let _hudShown = {};
+let _hudPlayer = null;
+
+/** Write one HUD value if it differs from what is already there. */
+function hudSet(key, value, write) {
+  if (_hudShown[key] === value) return;
+  _hudShown[key] = value;
+  write(value);
+}
+
+/** Show a short text once; `animation` is a CSS animation that ends hidden. */
+function flashText(el, text, animation) {
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove('hidden');
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = animation;
+}
+
+/** A one-line notice under the timer. */
+function showNotice(text, seconds) {
+  flashText(_hud.notice, text, `noticePop ${seconds}s ease-out forwards`);
+}
+
+const BIG_MEAL_R = 20;      // items this wide get their name on screen
+/** Name a big item when the player swallows it. */
+function announceMeal(ob) {
+  const stats = STATS[ob.name];
+  if (ob.r >= BIG_MEAL_R && stats && stats.label) showNotice(stats.label + ' swallowed', 1.8);
+}
+
+// ---- Danger from bigger holes --------------------------------------------------
+const THREAT_RATIO = 1.75;  // update() lets a hole eat one this much smaller
+const THREAT_RANGE = 110;   // warn when its rim is this close to the player's
+
+/** The nearest hole that could swallow the player and is close by, or null. */
+function findThreat() {
+  if (currentLevel.noEat || matchTime - timeLeft < PVP_GRACE) return null;
+  let near = null, gap = THREAT_RANGE;
+  for (const h of holes) {
+    if (h === player || tierSize(h) < THREAT_RATIO * tierSize(player)) continue;
+    const g = dist(h.x, h.z, player.x, player.z) - h.r - player.r;
+    if (g < gap) { gap = g; near = h; }
+  }
+  return near;
+}
+
+function updateThreat() {
+  const h = findThreat();
+  hudSet('danger', !!h, on => _hud.threat.classList.toggle('on', on));
+  // World x runs right and z runs down the screen; 5 degree steps are plenty
+  if (h) hudSet('threatAngle',
+    Math.round(Math.atan2(h.z - player.z, h.x - player.x) * 36 / Math.PI) * 5,
+    deg => {
+      _hud.threat.firstElementChild.style.transform = `rotate(${deg}deg)`;
+      // The glow sits where that direction meets the edge of the screen
+      const x = Math.cos(deg * Math.PI / 180), y = Math.sin(deg * Math.PI / 180);
+      const f = 50 / Math.max(Math.abs(x), Math.abs(y));
+      _hud.threat.style.setProperty('--tx', (50 + x * f).toFixed(1) + '%');
+      _hud.threat.style.setProperty('--ty', (50 + y * f).toFixed(1) + '%');
+    });
+}
+
+/** Clear everything that belongs to one match. */
+function resetHud() {
+  _hudShown = {};
+  lastLevel = sizeLevel(player.trueR);
+  _hud.levelUp.classList.add('hidden');
+  _hud.notice.classList.add('hidden');
+  _hud.threat.classList.remove('on');
+}
 
 function updateHud(force) {
   const now = performance.now();
   const minDt = 1000 / (GFX.hudHz || 15);
   if (!force && now - _hudLastMs < minDt) return;
   _hudLastMs = now;
-
-  if (_hud.timer) _hud.timer.textContent = fmt(timeLeft);
   if (!player) return;
-  const lv = sizeLevel(player.trueR);
-  if (_hud.sizeInfo)
-    _hud.sizeInfo.textContent = 'Size ' + lv + '/20';
 
-  if (lv > lastLevel && _hud.levelUp) {
-    _hud.levelUp.textContent = 'SIZE ' + lv + '!';
-    _hud.levelUp.classList.remove('hidden');
-    _hud.levelUp.style.animation = 'none';
-    void _hud.levelUp.offsetWidth;
-    _hud.levelUp.style.animation = 'levelUpPop 1s ease-out forwards';
+  const timed = !currentLevel.noEat;
+  if (_hudPlayer !== player) {            // a new match has a new player
+    _hudPlayer = player;
+    resetHud();
+    if (timed && running) showNotice('Go!', 1);
+  }
+
+  const secs = Math.floor(timeLeft);
+  hudSet('timer', fmt(timeLeft), t => { _hud.timer.textContent = t; });
+  hudSet('clock', !timed || secs > 30 ? '' : secs > 10 ? 'warm' : 'last',
+    c => { _hud.timer.className = c; });
+  if (timed && secs <= 30 && !_hudShown.lastCall) {
+    _hudShown.lastCall = true;
+    if (secs > 25) showNotice('30 seconds left', 1.8);
+  }
+
+  const lv = sizeLevel(player.trueR);
+  hudSet('size', lv, n => { _hud.sizeInfo.textContent = 'Size ' + n; });
+  if (lv > lastLevel) {
+    flashText(_hud.levelUp, 'Size ' + lv, 'levelUpPop 1s ease-out forwards');
     lastLevel = lv;
   }
 
   // Bar fills towards the next size; a small map's size cap also counts as max
   const atMax = sizeProgress(player.trueR) >= 1 || player.trueR >= maxHoleRadius();
   const pct = atMax ? 100 : Math.floor(sizeProgress(player.trueR) * 100);
-  // Only update DOM when the percentage or label changed
-  const label = atMax ? 'Max size' : 'Next size';
-  if (pct !== _hudLastPct || (_hud.progressPct && _hud.progressPct.textContent !== label)) {
-    if (_hud.progressFill) {
-      // No animation when the bar restarts at a new size
-      _hud.progressFill.classList.toggle('animate', pct > _hudLastPct && _hudLastPct >= 0);
-      _hud.progressFill.style.width = pct + '%';
-      _hud.progressFill.classList.toggle('done', atMax);
-    }
-    if (_hud.progressPct) _hud.progressPct.textContent = label;
-    _hudLastPct = pct;
-  }
+  const before = _hudShown.pct;
+  hudSet('pct', pct, p => {
+    // No animation when the bar restarts at a new size
+    _hud.progressFill.classList.toggle('animate', p > before);
+    _hud.progressFill.style.width = p + '%';
+  });
+  hudSet('max', atMax, m => {
+    _hud.progressFill.classList.toggle('done', m);
+    _hud.progressPct.textContent = m ? 'Max size' : 'Next size';
+  });
 
   // Leaderboard HTML only when the ranking text actually changes
-  const html = boardHtml(holes);
-  if (html !== _hudLastBoard) {
-    _hudLastBoard = html;
-    if (_hud.rows) _hud.rows.innerHTML = html;
-  }
+  hudSet('board', boardHtml(holes), html => { _hud.rows.innerHTML = html; });
+  updateThreat();
+}
+
+// ---- Results ---------------------------------------------------------------------
+const _menu = {
+  headline: document.getElementById('matchResult'),
+  text: document.getElementById('playText'),
+  stats: document.getElementById('resultStats'),
+  start: document.getElementById('startBtn'),
+};
+const RULES_HTML = _menu.text.innerHTML;     // the how-to-play text from the page
+
+/** Turn the Play page into the results of the match that just ended. */
+function showResults(m) {
+  _menu.headline.textContent =
+    m.eaten ? 'Swallowed! 💀'
+    : m.rank === 1 && m.alive.length === 1 ? 'You ate everyone! 🏆'
+    : m.rank === 1 ? 'You win! 🏆'
+    : m.rank <= 3 ? `You placed #${m.rank}`
+    : `You placed #${m.rank}. Top 3 moves up.`;
+  _menu.headline.classList.remove('hidden');
+  const tile = (value, label) => `<div><b>${value}</b><span>${label}</span></div>`;
+  _menu.stats.innerHTML = tile(m.eaten ? 'Out' : '#' + m.rank, 'Place') +
+    tile(m.size, 'Final size') + tile('+' + m.reward + ' 🪙', 'Gold earned');
+  _menu.stats.classList.remove('hidden');
+  _menu.text.textContent = m.eaten
+    ? 'A bigger hole got you. Watch for the red arrow and keep your distance.'
+    : `${currentLevel.progressLabel} ${m.devoured}%.`;
+  finalBoard.innerHTML = boardHtml(m.alive);
+  finalBoard.classList.remove('hidden');
+  _menu.start.textContent = m.levelUp ? 'Next level' : 'Try again';
+  overlay.classList.add('results');
+}
+
+/** Back to the plain Play page. */
+function clearResults() {
+  overlay.classList.remove('results');
+  for (const el of [_menu.headline, _menu.stats, finalBoard]) el.classList.add('hidden');
+  _menu.text.innerHTML = RULES_HTML;
+  _menu.start.textContent = 'Play';
 }
 
 // ---- Tabs ------------------------------------------------------------------------
@@ -94,7 +213,11 @@ function showTab(id) {
   if (id === 'store') renderStore();
 }
 TAB_BTNS.store.onclick = () => showTab('store');
-TAB_BTNS.play.onclick = () => showTab('play');
+// On the results, the Play tab leads back to the plain Play page
+TAB_BTNS.play.onclick = () => {
+  if (TAB_BTNS.play.classList.contains('active')) clearResults();
+  showTab('play');
+};
 TAB_BTNS.settings.onclick = () => showTab('settings');
 
 // The middle tab always names the level you're about to play.
@@ -255,10 +378,9 @@ document.getElementById('checkinBtn').onclick = () => {
 
 // ---- Settings ----------------------------------------------------------------------
 const shadowsChk = document.getElementById('shadowsChk');
-shadowsChk.checked = SAVE.shadows;
+shadowsChk.checked = SAVE.sunShadows;
 shadowsChk.onchange = () => {
-  SAVE.shadows = shadowsChk.checked;
-  SAVE._shadowsMigratedV30 = true; // user made an explicit choice
+  SAVE.sunShadows = shadowsChk.checked;
   persistSave();
   if (typeof applyGfxSettings === 'function') applyGfxSettings();
 };

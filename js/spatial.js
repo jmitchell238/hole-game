@@ -84,6 +84,16 @@ function gridInsert(o) {
   }
 }
 
+/** Tell the grid that an item has moved (o.x, o.z are already new). */
+function gridMove(o) {
+  if (!PROP_GRID || !o._gridKey) return;            // not in the grid just now
+  const s = SPATIAL.gridCellSize, cx = Math.floor(o.x / s), cz = Math.floor(o.z / s);
+  if (cx === o._gx && cz === o._gz) return;
+  o._gx = cx; o._gz = cz;
+  PROP_GRID.remove(o);
+  PROP_GRID.insert(o, o.x, o.z);
+}
+
 function viewRadius() {
   if (!camera) return 400;
   return Math.min(1600, camera.position.y * 1.5 + 200);
@@ -147,7 +157,7 @@ function streamProps(force) {
 
   for (let i = 0; i < objects.length; i++) {
     const o = objects[i];
-    if (o.dead || !o.mesh) continue;
+    if (o.dead || !o.mesh || o.batched) continue;   // js/batch.js draws those
 
     if (o.falling) {
       if (!o.mesh.parent) scene.add(o.mesh);

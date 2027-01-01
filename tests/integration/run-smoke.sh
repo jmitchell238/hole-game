@@ -38,7 +38,7 @@ URL="file:///${PAGE#/}"
 if [[ $# -eq 0 ]]; then
   GROUPS_TO_RUN=(
     "city,city-test,sizelab,stacked_building"
-    "island,desert"
+    "island,desert,traffic,bots"
     "medieval,winter,race_rules,eat_cost,motion,pit,topple,battle_elimination"
   )
 else

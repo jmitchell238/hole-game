@@ -8,6 +8,7 @@ const GROW = 0.40;
 const GROW_FALLOFF = 30;
 const EAT_RATIO = 1.0;            // must be 1.0x an object's footprint to eat it
 const MATCH_TIME = 150;
+const PVP_RATIO = 1.75;           // this much bigger to swallow another hole
 const PVP_GRACE = 15;             // grace period: no hole-vs-hole eating for first 15 seconds
 const BOT_COUNT = 5;
 
@@ -77,16 +78,34 @@ function playableLevelIds(levels) {
   return Object.keys(levels).filter(id => !levels[id].debugOnly);
 }
 
-/** Bot skill for a campaign level: ramps from level 1 to 15, then holds. */
+/** Bot skill for a campaign level: ramps from level 1 to 15, then holds.
+ *  Better bots choose and react better; none is ever faster than the player. */
 function botSkill(level) {
   const t = clamp(((level || 1) - 1) / 14, 0, 1);
   const mix = (a, b) => a * (1 - t) + b * t;
   return {
-    speedMul: mix(0.78, 1),          // never above the player's speed
-    retargetMin: mix(0.9, 0.3),
-    retargetMax: mix(1.5, 0.6),
+    speedMul: mix(0.78, 0.79),       // never above the player's speed
+    retargetMin: mix(2, 1.9),      // seconds before it plans again
+    retargetMax: mix(3, 2.9),
+    dawdle: mix(0.35, 0.3),          // chance that a plan is only a wander
+    aim: 0.27 + 0.27 * t * (2 - t),   // 0: nearest bite; 1: biggest prizes and busy spots
+    care: mix(50, 120),              // how early it runs from a hole that can swallow it
+    hunt: mix(0, 0.3),               // chance to go for a hole in reach before eating on
     huntRatio: mix(2.4, 1.75),       // how much bigger before it chases a hole
   };
+}
+
+/** How much a bot wants an item of radius r at distance d. aim: see botSkill. */
+function biteScore(r, d, holeR, aim) { return Math.pow(r, 2 * aim) / (d + holeR); }
+
+/** Which of 8 directions (dx, dz) points in. */
+function sectorOf(dx, dz) { return Math.floor((Math.atan2(dz, dx) / (Math.PI * 2) + 1) * 8) % 8; }
+
+/** Whether (x, z) is at least `room` away from the rim of every hole. */
+function clearOfHoles(holes, x, z, room) {
+  for (let i = 0; i < holes.length; i++)
+    if (dist(holes[i].x, holes[i].z, x, z) < holes[i].r + room) return false;
+  return true;
 }
 
 /** Top three move up a level; a swallowed player never does. */
@@ -252,10 +271,10 @@ function makeGrid(cellSize) {
 // ---- Node.js export guard ---------------------------------------------------
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    SIZE_TIERS, GROW, GROW_FALLOFF, EAT_RATIO, MATCH_TIME, PVP_GRACE, BOT_COUNT,
+    SIZE_TIERS, GROW, GROW_FALLOFF, EAT_RATIO, MATCH_TIME, PVP_RATIO, PVP_GRACE, BOT_COUNT,
     clamp, dist, areaOf, sizeLevel,
     growRadius, maxHoleRadiusFor, tierRadiusFor, damp, growStep, canEatR, battleReward, checkinToday,
-    playableLevelIds, botSkill, advancesLevel, rankHoles, sizeProgress,
+    playableLevelIds, botSkill, biteScore, sectorOf, clearOfHoles, advancesLevel, rankHoles, sizeProgress,
     toppleAccel, boundedStep, tiltVector,
     mulberry32, setRandSource, currentRandSource, rand, pick,
     makeGrid

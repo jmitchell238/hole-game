@@ -1,6 +1,6 @@
 // VoidRush per-level integration smoke suite.
 // Tests: boot, eating, race rules, battle-elimination, zero console errors.
-// ?only=<comma list> of level ids and/or race_rules, eat_cost, motion, pit,
+// ?only=<comma list> of level ids and/or race_rules, eat_cost, traffic, bots, motion, pit,
 // topple, battle_elimination, stacked_building runs just those; without it everything runs.
 // Logs lines as: SMOKE <level> <metric>=<value>
 // Summary: SMOKE RESULT pass|fail
@@ -283,6 +283,113 @@
       running = false;
     } catch (e) {
       log('SMOKE FAIL eat_cost exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    }
+  }
+
+  // Traffic: cars and people move, and swallowed ones come back out of sight,
+  // never more than there were (city)
+  function testTraffic() {
+    const check = (name, ok, detail) => {
+      log('SMOKE traffic ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL traffic ' + name); fails++; }
+    };
+    try {
+      log('SMOKE section=traffic');
+      SAVE.debug = true;
+      SAVE.campaignLevel = 1;
+      init(LEVELS.city);
+      for (const h of holes) if (!h.isPlayer) { h.retarget = 1e9; h.tx = h.x; h.tz = h.z; }
+      running = true;
+      render(0);
+      const movers = _walkers.concat(..._lanes.map(l => l.list));
+      const start = movers.map(m => [m.o.x, m.o.z]);
+      for (let i = 0; i < 60; i++) update(1/60);
+      const moved = movers.filter((m, i) => m.o.x !== start[i][0] || m.o.z !== start[i][1]).length;
+      check('moving', movers.length > 100 && moved > movers.length * 0.8,
+        'movers=' + movers.length + ' moved=' + moved);
+
+      // Swallow the lot at once, then let time pass
+      const others = objects.length - movers.length;
+      for (const m of movers) if (!m.o.dead) destroyProp(m.o);
+      objects = objects.filter(o => !o.dead);
+      check('gone', objects.length <= others, 'left=' + objects.length);
+      let back = 0, seen = 0;
+      const known = new Set(objects);
+      for (let i = 0; i < 60 * 130; i++) {
+        timeLeft = 100;
+        update(1/60);
+        if (i % 15) continue;
+        for (const m of movers) if (!m.o.dead && !known.has(m.o)) {
+          known.add(m.o); back++;
+          if (inPlayerView(m.o.x, m.o.z) && !m.o.falling) seen++;
+        }
+      }
+      render(0);
+      const drawn = _batches.reduce((n, b) => n + b.list.length, 0);
+      check('back', back > movers.length * 0.6 && seen < back * 0.1,
+        'back=' + back + ' of ' + movers.length + ' already_in_view=' + seen);
+      check('no_doubles', new Set(objects).size === objects.length && drawn === objects.filter(o => o.batched).length &&
+        objects.length <= levelTotal, 'items=' + objects.length + ' drawn_lists=' + drawn + ' start=' + levelTotal);
+      check('room_in_batches', _batches.every(b => b.list.length <= b.solid.instanceMatrix.count), 'ok');
+      running = false;
+    } catch (e) {
+      log('SMOKE FAIL traffic exception=' + (e.message || e));
+      log(e.stack || '');
+      fails++;
+    }
+  }
+
+  // Bots: they plan with one look around, eat, keep off dangerous holes, and
+  // finish a building that is already tipping (city)
+  function testBots() {
+    const check = (name, ok, detail) => {
+      log('SMOKE bots ' + name + ' ' + detail);
+      if (!ok) { log('SMOKE FAIL bots ' + name); fails++; }
+    };
+    try {
+      log('SMOKE section=bots');
+      SAVE.debug = true;
+      SAVE.campaignLevel = 8;
+      init(LEVELS.city);
+      running = true;
+      const bot = holes.find(h => !h.isPlayer);
+      const query = PROP_GRID.queryCircle;
+      let looks = 0;
+      PROP_GRID.queryCircle = (...a) => { looks++; return query(...a); };
+      let worst = 0;
+      try {
+        for (let i = 0; i < 50; i++) { looks = 0; bot.goal = null; botThink(bot); worst = Math.max(worst, looks); }
+      } finally { PROP_GRID.queryCircle = query; }
+      check('one_look', worst === 1, 'most_queries=' + worst);
+
+      // A hole that can swallow it, right beside it: it heads away
+      player.trueR = 40; player.r = tierSize(player);
+      player.x = bot.x + player.r + 30; player.z = bot.z;
+      botThink(bot);
+      check('runs', bot.goal === null && dist(bot.tx, bot.tz, player.x, player.z) > dist(bot.x, bot.z, player.x, player.z),
+        'to=' + Math.round(bot.tx) + ',' + Math.round(bot.tz));
+
+      // Its bite starts to go over the rim: it stays put until that is settled
+      player.x = -bot.x; player.z = -bot.z; player.trueR = 8; player.r = 8;
+      const bite = objects.find(o => !o.stackId && o.r > 10 && o.r < 18 && !o._inTipping);
+      bot.trueR = 24; bot.r = tierSize(bot);
+      bot.x = bite.x + bot.r - 1; bot.z = bite.z;
+      startFalling(bite, bot);
+      bot.goal = bite; bite.committed = bite.free = false;
+      let left = 0;
+      for (let i = 0; i < 40; i++) { botThink(bot); if (bot.goal !== bite || bot.tx !== bite.x) left++; }
+      check('finishes_bite', left === 0, 'wandered_off=' + left);
+
+      init(LEVELS.city);
+      running = true;
+      for (let i = 0; i < 60 * 40 && running; i++) { player.tx = player.x; player.tz = player.z; update(1/60); }
+      const sizes = holes.filter(h => !h.isPlayer).map(h => Math.round(h.trueR));
+      check('grow', sizes.length > 0 && sizes.every(r => r > 9), 'after_40s=' + sizes.join(','));
+      running = false;
+    } catch (e) {
+      log('SMOKE FAIL bots exception=' + (e.message || e));
       log(e.stack || '');
       fails++;
     }
@@ -1133,6 +1240,8 @@
         const specialTests = {
           race_rules: testRaceRules,
           eat_cost: testEatCost,
+          traffic: testTraffic,
+          bots: testBots,
           motion: testMotion,
           pit: testPit,
           topple: testTopple,

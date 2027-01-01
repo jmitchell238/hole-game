@@ -147,12 +147,42 @@ describe('match rules', () => {
     assert.deepStrictEqual(core.playableLevelIds({ a: {}, b: { debugOnly: true }, c: {} }), ['a', 'c']);
   });
   test('bots ramp from level 1 to 15 then hold', () => {
-    const a = core.botSkill(1), z = core.botSkill(15);
-    assert.deepStrictEqual(a, { speedMul: 0.78, retargetMin: 0.9, retargetMax: 1.5, huntRatio: 2.4 });
-    assert.deepStrictEqual(z, { speedMul: 1, retargetMin: 0.3, retargetMax: 0.6, huntRatio: 1.75 });
+    const a = core.botSkill(1), m = core.botSkill(8), z = core.botSkill(15);
     assert.deepStrictEqual(core.botSkill(47), z);
     assert.deepStrictEqual(core.botSkill(0), a);
-    assert(core.botSkill(8).speedMul > a.speedMul && core.botSkill(8).speedMul < 1);
+    // Choosing well is what makes a bot hard to beat, so that is the main ramp
+    assert(a.aim < m.aim && m.aim < z.aim && z.aim < 1);
+    assert(a.hunt === 0 && z.hunt > 0 && z.hunt < 1);
+    assert(a.dawdle > z.dawdle && a.retargetMin > z.retargetMin);
+    for (const s of [a, m, z]) {
+      assert(s.speedMul < 1, 'never as fast as the player');
+      assert(s.retargetMin < s.retargetMax);
+      assert(s.huntRatio >= core.PVP_RATIO, 'only chases what it can swallow');
+    }
+  });
+  test('a bite: aim 0 takes the nearest, more aim weighs the size', () => {
+    const near = [3, 40], big = [20, 90];
+    const v = (i, aim) => core.biteScore(i[0], i[1], 24, aim);
+    assert(v(near, 0) > v(big, 0));
+    assert(v(big, 0.5) > v(near, 0.5));
+    assert(core.biteScore(10, 20, 8, 0.3) > core.biteScore(10, 60, 8, 0.3));
+  });
+  test('sectorOf splits the round into eight', () => {
+    const seen = new Set();
+    for (let i = 0; i < 64; i++) {
+      const k = core.sectorOf(Math.cos(i / 64 * Math.PI * 2 + 0.01), Math.sin(i / 64 * Math.PI * 2 + 0.01));
+      assert(Number.isInteger(k) && k >= 0 && k < 8);
+      seen.add(k);
+    }
+    assert.strictEqual(seen.size, 8);
+    assert.strictEqual(core.sectorOf(1, -1e-20), 0);   // rounding must not give 8
+  });
+  test('clearOfHoles measures from the rim', () => {
+    const hs = [{ x: 0, z: 0, r: 20 }, { x: 300, z: 0, r: 50 }];
+    assert.strictEqual(core.clearOfHoles(hs, 111, 0, 90), true);
+    assert.strictEqual(core.clearOfHoles(hs, 105, 0, 90), false);
+    assert.strictEqual(core.clearOfHoles(hs, 180, 0, 90), false);
+    assert.strictEqual(core.clearOfHoles([], 0, 0, 90), true);
   });
   test('top three advance, swallowed never does', () => {
     assert.deepStrictEqual([1, 2, 3, 4, 6].map(r => core.advancesLevel(r, false)), [true, true, true, false, false]);

@@ -18,12 +18,15 @@ Uses Node's native `test`/`describe`/`assert` (no npm dependencies). Exit code 0
 
 ### Coverage
 
-- **core.test.js**: sizeLevel, growRadius, canEatR, maxHoleRadiusFor, battleReward, match rules (playable levels, bot skill, ranking, level advance, size progress), mulberry32, rand, pick, checkinToday, exported constants
+- **core.test.js**: sizeLevel, growRadius, canEatR, maxHoleRadiusFor, battleReward, match rules (playable levels, bot skill and choices, ranking, level advance, size progress), mulberry32, rand, pick, checkinToday, exported constants
+- **city-map.test.js**: rolls many City layouts and checks sizes, food near every start, no empty areas, no overlaps, clear lanes, tower stacks, the size list, and the traffic paths
+- **grid.test.js**: the spatial grid, compared with a brute-force search
+- **hub.test.js**: when the Back to Arcade Hub button shows
 - **consistency.test.js**: index.html <script> paths exist; sw.js CACHE matches GAME_VERSION; ASSETS entries exist; level files have registerLevel + required keys; tests/perf/budgets.json matches perf-suite.js (ignoring _* metadata keys)
 
 ## Smoke / integration (`tests/integration`)
 
-Per-level integration smoke tests: every level boots, props get eaten, race rules and battle-elimination paths work, zero console errors.
+Per-level integration smoke tests: every level boots, props get eaten, race rules, traffic, bots and battle-elimination paths work, zero console errors.
 
 ### Run
 
@@ -34,7 +37,7 @@ bash tests/integration/run-smoke.sh                    # everything, in three pa
 bash tests/integration/run-smoke.sh city race_rules      # only these
 ```
 
-Names are level ids or `race_rules`, `eat_cost`, `motion`, `pit`, `topple`, `battle_elimination`, `stacked_building`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
+Names are level ids or `race_rules`, `eat_cost`, `motion`, `pit`, `topple`, `battle_elimination`, `stacked_building`, `traffic`, `bots`; an unknown name fails. Chrome is taken from `$CHROME`, then the Git Bash path, then the WSL path. Each group gets its own temporary Chrome profile (removed afterwards) and a 90s limit. The group lists are in `run-smoke.sh`; add a new level to one of them or the full run skips it.
 
 Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma list>`) in a desktop browser and read the on-page log / console.
 
@@ -46,6 +49,8 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 - `SMOKE motion <check> <detail>` — eased steering, stopping, growth and camera, and frame-rate independence
 - `SMOKE pit <check> <detail>` — pixel checks of what shows through the mouth, and how items lean and fall
 - `SMOKE topple <check> <detail>` — items going over the rim: sideways speed limit, angles, release, timing, hole reversing or removed, drops and stack slices, at 30/60/120fps
+- `SMOKE traffic <check> <detail>` — cars and people move, and swallowed ones come back out of view, away from holes, and never more than at the start
+- `SMOKE bots <check> <detail>` — bots run from danger, keep a goal and are never faster than the player
 - `SMOKE race_rules <check> <detail>` — field size and clock, and the result of each finishing position
 - `SMOKE battle_elimination bot_eaten holes_eliminated=<N>` — battle elimination path triggered
 - `SMOKE RESULT pass|fail` — suite summary
@@ -59,11 +64,11 @@ Or open `tests/integration/smoke-levels.html` (optionally with `?only=<comma lis
 
 ## Perf / integration (`tests/perf`)
 
-Measures init, `update`, `render`, and **how many props stay parented to the scene** as the hole (camera) grows. Late-game lag is mostly “everything still drawn when zoomed out” — these budgets catch that.
+Measures setup, `update`, `render`, and **how much is drawn each frame** on City (batched items) and Island (one mesh per prop), with the hole at four sizes from a real match: 8, 28, 48 and 73.
 
 ### Run
 
-From the repo root (WSL):
+From the repo root (Git Bash or WSL; Chrome is found the same way as for the smoke tests):
 
 ```bash
 bash tests/perf/run-perf.sh
@@ -81,15 +86,15 @@ Or open `tests/perf/perf.html` in a desktop browser and read the on-page log / c
 
 See `tests/perf/budgets.json` (mirrored in `perf-suite.js` for `file://` loads).
 
-Primary **device-agnostic** bars:
+The first three are the same on every device, so they are the real bar:
 
 | Metric | Meaning |
 |--------|---------|
-| `streamed_props_r*` | Props still in the scene at hole radius r |
-| `streamed_growth_ratio` | `streamed(r250) / streamed(r12)` — must not explode |
-| `scene_meshes_r*` | Total Mesh nodes under `scene` |
-
-Headless Chrome timings vary by machine; treat ms budgets as soft CI guards, not iPad FPS.
+| `draw_calls_r*` | Draw calls in one frame. City should stay under 380 |
+| `triangles_r*` | Triangles in one frame |
+| `streamed_props_r*` | Items with their own mesh in the scene. 0 on City: a kit item must never be added to the scene |
+| `update_ms_p95_r*` | Game rules per frame; a loose guard, it varies by machine |
+| `render_ms_p95_r*`, `batched_in_view_r*`, `scene_meshes_r*` | For information only. Headless Chrome draws without a graphics card, so its render time says little about a phone |
 
 ### After optimizing
 
